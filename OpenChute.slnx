@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/OpenChute.Core/OpenChute.Core.csproj" />
+    <Project Path="src/OpenChute/OpenChute.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/OpenChute.DesktopTests/OpenChute.DesktopTests.csproj" />
+    <Project Path="tests/OpenChute.Fixture/OpenChute.Fixture.csproj" />
+    <Project Path="tests/OpenChute.Tests/OpenChute.Tests.csproj" />
+  </Folder>
+</Solution>
