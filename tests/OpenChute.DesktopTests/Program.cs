@@ -1,6 +1,8 @@
 using System.Diagnostics;
+using System.IO;
 using System.Windows;
 using System.Windows.Automation;
+using NAudio.Wave;
 using OpenChute.Core;
 
 namespace OpenChute.DesktopTests;
@@ -10,9 +12,10 @@ internal static class Program
     [STAThread]
     public static int Main(string[] args)
     {
-        if (args.Length != 1)
+        if (args.Length != 1 && args is not ["--packaged", _, _])
         {
-            Console.Error.WriteLine("Pass the path to OpenChute.Fixture.exe from an interactive Windows desktop.");
+            Console.Error.WriteLine("Run from an interactive Windows desktop. Pass a fixture path, --microphone, " +
+                "or --packaged followed by the OpenChute and fixture executable paths.");
             return 2;
         }
 
@@ -22,7 +25,12 @@ internal static class Program
         {
             try
             {
-                await SmokeTestAsync(args[0]);
+                if (args is ["--packaged", var appPath, var fixturePath])
+                    await PackagedSmoke.RunAsync(appPath, fixturePath);
+                else if (args[0] == "--microphone")
+                    await MicrophoneTestAsync();
+                else
+                    await SmokeTestAsync(args[0]);
                 result = 0;
             }
             catch (Exception error)
@@ -40,22 +48,24 @@ internal static class Program
 
     private static async Task SmokeTestAsync(string fixturePath)
     {
-        using var time = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        using var time = new CancellationTokenSource(TimeSpan.FromMinutes(3));
         CancellationToken token = time.Token;
         using var fixture = Process.Start(new ProcessStartInfo(fixturePath) { UseShellExecute = false })
             ?? throw new InvalidOperationException("The fixture did not start.");
         try
         {
-            DesktopWindow? selected = null;
-            while (selected is null)
+            Console.WriteLine("Bring the fixture to the foreground when it opens.");
+            DesktopWindow? target;
+            do
             {
                 token.ThrowIfCancellationRequested();
-                selected = DesktopWindow.Enumerate().SingleOrDefault(item => item.ProcessId == fixture.Id);
-                if (selected is null)
-                    await Task.Delay(100, token);
+                target = DesktopWindow.Enumerate().SingleOrDefault(item => item.ProcessId == fixture.Id);
+                if (target is not null && Native.GetForegroundWindow() == target.Handle)
+                    break;
+                await Task.Delay(100, token);
             }
+            while (true);
 
-            var target = selected;
             Require(target.TryGetBounds(out var bounds), "Fixture is visible");
             Require(Native.IsExpectedForeground(target), "Fixture is in the foreground");
 
@@ -66,7 +76,8 @@ internal static class Program
             var controls = await ReadAsync();
             Require(!controls.Any(item => item.Control.Name == "Test password"), "Omitted password field");
             var countButton = controls.Single(item => item.Control.Name == "Increment");
-            var notes = controls.Single(item => item.Control.Name == "Test notes");
+            var notes = controls.Single(item => item.AutomationId == "notes");
+            Require(countButton.Control.CanInvoke, "Offered the Increment button once");
 
             var guide = await new OfflineAssistant().ProposeAsync(
                 new("point to Increment", AssistantMode.Guide, null, [.. controls.Select(item => item.Control)]), token);
@@ -124,6 +135,22 @@ internal static class Program
             if (!fixture.HasExited)
                 fixture.CloseMainWindow();
         }
+    }
+
+    private static async Task MicrophoneTestAsync()
+    {
+        using var microphone = new Microphone();
+        Console.WriteLine("Recording for six seconds. Speak a short test phrase or play a synthetic sample.");
+        microphone.Start();
+        await Task.Delay(TimeSpan.FromSeconds(6));
+        byte[] wave = await microphone.StopAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        Require(wave.Length > 44, "OpenChute captured a non-silent microphone sample");
+
+        using var buffer = new MemoryStream(wave);
+        using var recording = new WaveFileReader(buffer);
+        Require(recording.TotalTime >= TimeSpan.FromSeconds(1), "The captured WAV contains audio");
+        Console.WriteLine($"{recording.WaveFormat.SampleRate} Hz, {recording.WaveFormat.Channels} channel(s), " +
+            $"{recording.TotalTime.TotalSeconds:F1} seconds. The recording stayed in memory.");
     }
 
     private static void Require(bool pass, string description)

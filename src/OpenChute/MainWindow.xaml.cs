@@ -41,6 +41,11 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        var workArea = SystemParameters.WorkArea;
+        MinWidth = Math.Min(MinWidth, workArea.Width);
+        MinHeight = Math.Min(MinHeight, workArea.Height);
+        Width = Math.Min(Width, workArea.Width);
+        Height = Math.Min(Height, workArea.Height);
         foregroundChanged = ForegroundChanged;
         Loaded += OnLoaded;
         Closed += OnClosed;
@@ -199,7 +204,7 @@ public partial class MainWindow : Window
             try
             {
                 controls = await Task.Run(() => WindowAutomation.Read(target, bounds, operation.Token), operation.Token)
-                    .WaitAsync(TimeSpan.FromSeconds(3), operation.Token);
+                    .WaitAsync(TimeSpan.FromSeconds(10), operation.Token);
             }
             catch (Exception error) when ((error is TimeoutException or COMException or
                 System.Windows.Automation.ElementNotAvailableException) && connection != Connection.Demo)
@@ -324,6 +329,15 @@ public partial class MainWindow : Window
         Native.GetWindowThreadProcessId(window, out int pid);
         if (pid == Environment.ProcessId)
             return;
+
+        // Windows can focus the task switcher on the way to the selected window.
+        // Keep finished guidance available, while hiding it whenever the target isn't foreground.
+        if (work is null && review is null && highlightBounds is not null)
+        {
+            if (highlight.IsVisible)
+                highlight.Hide();
+            return;
+        }
 
         gate.Invalidate();
         Dispatcher.InvokeAsync(() =>

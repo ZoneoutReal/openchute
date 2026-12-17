@@ -80,10 +80,12 @@ public sealed class ChatGptSignIn(HttpClient client, string hostId)
 
         await app.StartAsync(token);
         string redirect = app.Urls.Single() + CallbackPath;
+        // Early preview installations saved the UUID without its URI prefix.
+        string authorizationHostId = Guid.TryParseExact(hostId, "D", out var legacyHost) ? $"urn:uuid:{legacyHost:D}" : hostId;
         var parameters = new Dictionary<string, string?>
         {
             ["client_id"] = previous?.ClientId ?? "dynamic_agent_client",
-            ["ext_agent_host_id"] = hostId,
+            ["ext_agent_host_id"] = authorizationHostId,
             ["response_type"] = "code",
             ["redirect_uri"] = redirect,
             ["scope"] = "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct",

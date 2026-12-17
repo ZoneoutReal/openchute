@@ -3,12 +3,16 @@
 | Check | Result |
 | --- | --- |
 | Release build | Passed on December 17, 2026 with .NET SDK 10.0.405 on macOS Arm64. The Windows projects and desktop harness cross-compiled with zero warnings and errors. |
-| Deterministic tests | Passed all 27 tests, including scoped model requests, cancellation, duplicate approvals, OAuth callback state, identity validation, permission handling, refresh, and simulated revocation. |
+| Deterministic tests | Passed all 28 tests, including scoped model requests, cancellation, duplicate approvals, OAuth host ID formatting and callback state, identity validation, permission handling, refresh, and simulated revocation. |
 | Dependency audit | NuGet reported no known vulnerable direct or transitive packages. |
 | Windows x64 and Arm64 ZIPs | Published with .NET 10.0.16 bundled. Verified ZIP integrity, SHA-256 digests, runtime manifests, and the PE machine type of each app and bundled runtime. |
-| Windows Arm64 VM | Windows Setup reached its compatibility check. The first firmware image lacked Secure Boot. With Secure Boot firmware and Microsoft keys enrolled, the installer stalled at the boot handoff on the M4 host. An [upstream UTM report](https://github.com/utmapp/UTM/issues/7850) describes the same installer image and host class. OpenChute did not run in this guest. |
-| Windows x64 VM | Microsoft’s public ISO download service rejected the x64 request. The x64 desktop and x64-on-Arm runtime checks remain pending. |
-| Live microphone and providers | Pending an interactive Windows desktop, a test API key, and an eligible ChatGPT account. Transport and OAuth paths were exercised with synthetic credentials and responses. |
+| Windows Arm64 VM | Passed the native desktop harness on Windows 11 IoT Enterprise LTSC Evaluation 24H2, build 26100, in QEMU with Apple hardware acceleration. Verified selected-window capture, password-field omission, Guide targeting, one approved click, multiline Unicode replacement, and rejection of duplicate, stale, and stopped approvals. |
+| Packaged desktop acceptance | Passed the Arm64 ZIP on Windows Arm64 and the x64 ZIP on Windows x64 and under Windows Arm64’s built-in x64 emulation. The distributed executables completed Guide, Act, an approved click, and an approved text replacement against a separate fixture. |
+| Keyboard and small display | On the Arm64 guest’s 800 × 600 desktop, the app opened with its title bar and Stop button visible. A keyboard-only Guide request drew the highlight over the fixture’s Increment button after switching to that window. |
+| Windows x64 VM | Passed the native desktop harness on Windows 11 IoT Enterprise LTSC Evaluation 24H2, build 26100, in QEMU system emulation at 1280 × 800. Verified selected-window capture, password-field omission, the one-time click, multiline Unicode replacement, and rejection of duplicate, stale, and stopped approvals. The first packaged Guide request hit the three-second UI Automation timeout. The packaged retest passed after raising the control-reading timeout to ten seconds. |
+| Microphone capture | Passed on both guests with a synthetic phrase fed into each virtual microphone. WASAPI returned 5.5 seconds of non-silent stereo audio at 44.1 kHz on each architecture. The recordings stayed in memory. |
+| ChatGPT browser handoff | Passed from the packaged Arm64 app in Edge. The first attempt exposed an invalid host ID. After switching to the [documented UUID URI format](https://developers.openai.com/siwc/token-sharing-open-source), OpenAI displayed the sign-in page for OpenChute. Escape canceled the pending connection and restored the Ask button. |
+| Authenticated provider tests | Pending. A separate OpenAI API key is required for live transcription, and an eligible ChatGPT account is required for token exchange, model discovery, plan inference, and sign-out. Transport and OAuth paths were exercised with synthetic credentials and responses. |
 
 ## Reproduce the tests
 
@@ -27,6 +31,22 @@ dotnet run --project tests/OpenChute.DesktopTests -c Release --no-build -- $fixt
 ```
 
 The harness captures the separate fixture window, reads its native controls, points to a real button, applies one approved click and verifies the result, fills a field with multiline Unicode, and verifies that stale, stopped, and duplicate approvals are rejected.
+
+To test the packaged app through its visible controls, extract the release ZIP and pass its executable to the harness.
+
+```powershell
+dotnet run --project tests/OpenChute.DesktopTests -c Release --no-build -- --packaged C:\QA\OpenChute.exe $fixture.Path
+```
+
+This starts the distributed executable, submits a Guide request, approves an Act click and text replacement, and checks the resulting state in the fixture.
+
+To isolate the guest microphone from API authentication, run a local capture check and speak or play a short synthetic phrase during the six-second recording.
+
+```powershell
+dotnet run --project tests/OpenChute.DesktopTests -c Release --no-build -- --microphone
+```
+
+The check uses OpenChute’s WASAPI recording path, verifies that the microphone produced a non-silent WAV, and prints its sample rate, channel count, and duration. It keeps the recording in memory. The live transcription check below also verifies the network and API-key path.
 
 ## Interactive checks
 

@@ -11,17 +11,21 @@ namespace OpenChute.Tests;
 
 public sealed class ChatGptSignInTests
 {
+    private const string HostUuid = "788a4cc1-0da3-4f5e-b295-c4657033deb5";
+    private const string HostId = "urn:uuid:" + HostUuid;
+
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task DynamicRegistrationValidatesTheCallbackIdentityAndGrantedScopes(bool grant)
+    [InlineData(true, HostId)]
+    [InlineData(true, HostUuid)]
+    [InlineData(false, HostId)]
+    public async Task DynamicRegistrationValidatesTheCallbackIdentityAndGrantedScopes(bool grant, string storedHostId)
     {
         using var key = RSA.Create(2048);
         using var provider = new FakeIdentityProvider(key, grant);
         using var http = new HttpClient(provider);
         using var browser = new HttpClient();
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(12));
-        var signIn = new ChatGptSignIn(http, "unit-test-host");
+        var signIn = new ChatGptSignIn(http, storedHostId);
         var authorization = new TaskCompletionSource<Uri>(TaskCreationOptions.RunContinuationsAsynchronously);
         Task<ChatGptSession> exchange = signIn.SignInAsync(uri => authorization.SetResult(uri), null, deadline.Token);
         var address = await authorization.Task.WaitAsync(deadline.Token);
@@ -31,6 +35,7 @@ public sealed class ChatGptSignInTests
 
         Assert.Equal("auth.openai.com", address.Host);
         Assert.Equal("dynamic_agent_client", query["client_id"].ToString());
+        Assert.Equal(HostId, query["ext_agent_host_id"].ToString());
         Assert.Equal("OpenChute", query["agent_name_hint"].ToString());
         Assert.Equal("S256", query["code_challenge_method"].ToString());
         Assert.Equal("https://api.openai.com/v1", query["resource"].ToString());

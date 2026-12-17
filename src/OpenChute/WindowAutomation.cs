@@ -22,30 +22,34 @@ internal static class WindowAutomation
         var processIds = Native.WindowProcesses(target);
         AutomationElement root = AutomationElement.FromHandle(target.Handle);
         var walker = TreeWalker.ControlViewWalker;
-        var pending = new Queue<AutomationElement>();
-        pending.Enqueue(root);
+        var pending = new Queue<(AutomationElement Element, string? ButtonLabel)>();
+        pending.Enqueue((root, null));
         int visited = 0;
 
-        while (pending.TryDequeue(out var parent) && visited++ < 300 && candidates.Count < 75)
+        while (pending.TryDequeue(out var entry) && visited++ < 300 && candidates.Count < 75)
         {
             token.ThrowIfCancellationRequested();
             try
             {
+                var parent = entry.Element;
                 if (parent.Current.IsPassword)
                     continue;
+
+                string? buttonLabel = entry.ButtonLabel;
+                if (visited > 1 && Describe(parent, target, processIds, bounds, (candidates.Count + 1).ToString()) is { } snapshot)
+                {
+                    // WPF can expose a button's caption as a separate text child with the same name.
+                    if (snapshot.ControlType != ControlType.Text.Id || snapshot.Control.Name != buttonLabel)
+                        candidates.Add(snapshot);
+                    if (snapshot.ControlType == ControlType.Button.Id)
+                        buttonLabel = snapshot.Control.Name;
+                }
 
                 for (var element = walker.GetFirstChild(parent); element is not null && pending.Count < 300;
                     element = walker.GetNextSibling(element))
                 {
-                    pending.Enqueue(element);
+                    pending.Enqueue((element, buttonLabel));
                 }
-
-                if (visited == 1)
-                    continue;
-
-                var snapshot = Describe(parent, target, processIds, bounds, (candidates.Count + 1).ToString());
-                if (snapshot is not null)
-                    candidates.Add(snapshot);
             }
             catch (ElementNotAvailableException)
             {

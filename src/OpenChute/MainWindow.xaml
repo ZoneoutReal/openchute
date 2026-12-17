@@ -31,7 +31,7 @@
         <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
           <RadioButton x:Name="GuideMode" Content="_Guide" IsChecked="True" Checked="ContextChanged"
               AutomationProperties.HelpText="Point to a control and explain what to do." Margin="0,0,22,0" />
-          <RadioButton x:Name="ActMode" Content="_Act" Checked="ContextChanged"
+          <RadioButton x:Name="ActMode" Content="Ac_t" Checked="ContextChanged"
               AutomationProperties.HelpText="Review and approve one click or text edit." />
         </StackPanel>
         <TextBlock Text="Request" Style="{StaticResource FieldLabel}" />
@@ -58,7 +58,7 @@
                   TextWrapping="Wrap" MaxHeight="120" VerticalScrollBarVisibility="Auto"
                   Margin="0,6,0,0" AutomationProperties.Name="Exact replacement text" />
               <WrapPanel Margin="0,10,0,0">
-                <Button Content="_Apply once" Click="Approve_Click" />
+                <Button Content="A_pply once" Click="Approve_Click" />
                 <Button Content="_Dismiss" Click="Stop_Click" />
               </WrapPanel>
             </StackPanel>
