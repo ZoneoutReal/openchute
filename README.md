@@ -2,17 +2,22 @@
 
 OpenChute is an independent, open-source Windows assistant for the window you choose. Ask a question in text or by voice, get a highlight on that window, or review and approve one button click or text edit.
 
-## Open OpenChute
+## Download the Windows preview
 
-1. Use Windows 11 24H2 or newer. Download the ZIP matching **System type** in **Settings → System → About**.
+1. Use Windows 11 24H2 or newer. Download the ZIP and matching `.sha256` file for your **System type** in **Settings → System → About**. Choose `win-x64` for x64 or `win-arm64` for Arm64. [GitHub Releases](https://github.com/ZoneoutReal/openchute/releases)
 2. Verify the SHA-256 checksum, extract the entire ZIP, and open **OpenChute.exe**. The preview packages are unsigned and bundle the .NET runtime.
-3. Open Calculator, select its window in OpenChute, and leave **Offline demo** selected. Ask **point to Seven**, then bring Calculator to the foreground to see the highlight. Try **Act** with **click Seven** and select **Apply once** to approve it. In an app that exposes a writable text field, try **type hello**.
 
 To verify a ZIP in PowerShell, compare the output with the value in its matching `.sha256` file.
 
 ```powershell
 Get-FileHash .\OpenChute-0.1.0-win-x64.zip -Algorithm SHA256
 ```
+
+## Try it offline
+
+1. Open Calculator and select its window in OpenChute. Leave **Offline demo** selected. Type **point to Seven**, choose **Ask**, and bring Calculator to the foreground to see the highlight.
+2. Select **Act**, ask **click Seven**, and choose **Apply once** after reviewing the proposed click.
+3. Select a window with a writable text field. Ask **type hello** in **Act**, review the replacement text, and choose **Apply once**.
 
 ## Connect a model
 

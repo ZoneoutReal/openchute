@@ -40,12 +40,32 @@ public sealed class AssistantTests
     }
 
     [Fact]
+    public async Task OfflineClickOnAControlWithoutInvokeOnlyPoints()
+    {
+        var turn = Request("click Test notes", AssistantMode.Act);
+        var result = await new OfflineAssistant().ProposeAsync(turn, CancellationToken.None);
+        Assert.Equal("point", result.Kind);
+        Assert.Equal(Notes.Id, result.ControlId);
+        Assert.False(result.IsAction);
+    }
+
+    [Fact]
     public async Task OfflineTextPreservesUnicodeAndLineBreaks()
     {
         const string text = "Line one\nLine two 🪂  ";
         var result = await new OfflineAssistant().ProposeAsync(Request("type " + text, AssistantMode.Act), CancellationToken.None);
         Assert.Equal("2", result.ControlId);
         Assert.Equal(text, result.Text);
+    }
+
+    [Fact]
+    public async Task OfflineTextWithoutAnEditableControlLeavesTheWindowAlone()
+    {
+        var turn = Request("type hello", AssistantMode.Act) with { Controls = [Seven] };
+        var result = await new OfflineAssistant().ProposeAsync(turn, CancellationToken.None);
+        Assert.Equal("answer", result.Kind);
+        Assert.Null(result.ControlId);
+        Assert.Null(result.Text);
     }
 
     [Fact]
@@ -107,6 +127,18 @@ public sealed class AssistantTests
         long next = gate.Begin();
         Assert.True(gate.TryDispatch(next));
         Assert.False(gate.TryDispatch(next));
+    }
+
+    [Fact]
+    public void StartingAnotherRequestInvalidatesAnUnclaimedApproval()
+    {
+        var gate = new TurnGate();
+        long unclaimed = gate.Begin();
+        long next = gate.Begin();
+
+        Assert.False(gate.IsCurrent(unclaimed));
+        Assert.False(gate.TryDispatch(unclaimed));
+        Assert.True(gate.TryDispatch(next));
     }
 
     [Fact]

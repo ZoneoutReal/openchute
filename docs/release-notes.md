@@ -1,9 +1,16 @@
 # OpenChute 0.1.0 preview
 
-OpenChute brings selected-window AI guidance and approved click and text actions to Windows 11. Try the offline demo with Calculator, or connect with your own OpenAI API key or an eligible ChatGPT plan.
+OpenChute is an MIT-licensed Windows 11 assistant. Choose a window and ask it to point to a control, or review and approve one click or text replacement. Try it offline in Calculator with **point to Seven**.
 
-- **Guide and Act.** Ask OpenChute to point to a control, or approve one click or text replacement at a time.
-- **Voice.** Use push-to-talk with an OpenAI API key. Windows voice typing also works in the request box.
-- **Downloads.** Extract the Windows x64 or Arm64 ZIP and start OpenChute. These preview builds are unsigned and include the .NET runtime. Verify the provided SHA-256 checksum.
+## Downloads
 
-See the [QA report](qa.md) for what has been verified and the [README](../README.md) for setup.
+| Windows system type | Release asset |
+| --- | --- |
+| x64 | `OpenChute-0.1.0-win-x64.zip` |
+| Arm64 | `OpenChute-0.1.0-win-arm64.zip` |
+
+Both unsigned ZIPs include the .NET runtime. Download the matching `.zip.sha256` file, verify the checksum, and extract the full ZIP before opening `OpenChute.exe`.
+
+## Preview coverage
+
+Guide highlights, approved clicks, and approved text replacement passed on Windows 11 24H2 x64 and Arm64 guests. All 31 deterministic tests passed. End-to-end ChatGPT sign-in, live transcription, and physical microphone tests are pending. [Setup guide](https://github.com/ZoneoutReal/openchute/blob/v0.1.0/README.md) · [QA report](https://github.com/ZoneoutReal/openchute/blob/v0.1.0/docs/qa.md)
