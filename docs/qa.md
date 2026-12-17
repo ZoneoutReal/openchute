@@ -16,6 +16,12 @@
 | Live OpenAI transcription | Pending a test API key. The VM microphone capture check reached WASAPI and retained the recording in memory. Physical microphone capture remains unverified. |
 | GitHub Actions | The hosted workflow builds, runs the deterministic tests, and packages both Windows architectures. Desktop and live provider tests run separately. [Workflow results](https://github.com/ZoneoutReal/openchute/actions/workflows/windows.yml) |
 
+## Unreleased branding and shortcut
+
+The rebuilt Arm64 and x64 packages passed the desktop smoke test with the fixture on both Windows 11 24H2 guests, including Guide, an approved click, and an approved text edit. The parachute mark appeared in the header, title bar, and taskbar on both guests. **Ctrl + Alt + Space** brought OpenChute forward from the fixture and minimized it when OpenChute was active. The Arm64 guest’s 800 × 600 desktop also verified restoring a maximized window.
+
+Both local ZIPs passed SHA-256 verification. Each executable embeds ten icon sizes from 16 to 256 pixels, and both builds embed the window and header artwork.
+
 ## Reproduce the tests
 
 Run the portable tests first.

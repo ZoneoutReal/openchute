@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Threading;
 using OpenChute.Core;
 
@@ -13,6 +14,7 @@ namespace OpenChute;
 
 public partial class MainWindow : Window
 {
+    private const int ShowWindowShortcutId = 1;
     private enum Connection { Demo, ApiKey, ChatGpt }
 
     private sealed record Review(long Turn, DesktopWindow Target, PixelBounds Bounds, string WindowTitle,
@@ -37,6 +39,8 @@ public partial class MainWindow : Window
     private Review? review;
     private nint foregroundHook;
     private Task<bool>? dispatch;
+    private HwndSource? shortcutSource;
+    private WindowState lastVisibleState;
 
     public MainWindow()
     {
@@ -54,6 +58,49 @@ public partial class MainWindow : Window
     }
 
     private Connection SelectedConnection => (Connection)Math.Max(0, ProviderPicker.SelectedIndex);
+
+    protected override void OnSourceInitialized(EventArgs args)
+    {
+        base.OnSourceInitialized(args);
+
+        const uint alt = 0x0001;
+        const uint control = 0x0002;
+        const uint noRepeat = 0x4000;
+        const uint space = 0x20;
+        var source = HwndSource.FromHwnd(new WindowInteropHelper(this).Handle);
+        if (source is null || !Native.RegisterHotKey(source.Handle, ShowWindowShortcutId, alt | control | noRepeat, space))
+            return;
+
+        shortcutSource = source;
+        source.AddHook(HandleShortcut);
+    }
+
+    protected override void OnStateChanged(EventArgs args)
+    {
+        if (WindowState != WindowState.Minimized)
+            lastVisibleState = WindowState;
+        base.OnStateChanged(args);
+    }
+
+    private nint HandleShortcut(nint window, int message, nint id, nint modifiersAndKey, ref bool handled)
+    {
+        const int hotKeyMessage = 0x0312;
+        if (message != hotKeyMessage || id != ShowWindowShortcutId)
+            return 0;
+
+        handled = true;
+        if (IsActive && WindowState != WindowState.Minimized)
+        {
+            WindowState = WindowState.Minimized;
+        }
+        else
+        {
+            if (WindowState == WindowState.Minimized)
+                WindowState = lastVisibleState;
+            Activate();
+        }
+        return 0;
+    }
 
     private void OnLoaded(object sender, RoutedEventArgs args)
     {
@@ -79,6 +126,11 @@ public partial class MainWindow : Window
 
     private void OnClosed(object? sender, EventArgs args)
     {
+        if (shortcutSource is { IsDisposed: false } source)
+        {
+            Native.UnregisterHotKey(source.Handle, ShowWindowShortcutId);
+            source.RemoveHook(HandleShortcut);
+        }
         CancelTurn();
         microphoneTimer.Stop();
         overlayTimer.Stop();

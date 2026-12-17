@@ -13,6 +13,8 @@ To verify a ZIP in PowerShell, compare the output with the value in its matching
 Get-FileHash .\OpenChute-0.1.0-win-x64.zip -Algorithm SHA256
 ```
 
+In builds from current source, press **Ctrl + Alt + Space** to bring up OpenChute while it’s running. Press the shortcut again with OpenChute in focus to minimize it.
+
 ## Try it offline
 
 1. Open Calculator and select its window in OpenChute. Leave **Offline demo** selected. Type **point to Seven**, choose **Ask**, and bring Calculator to the foreground to see the highlight.

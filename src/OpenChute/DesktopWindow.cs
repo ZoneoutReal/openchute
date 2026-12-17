@@ -144,6 +144,14 @@ internal static class Native
     internal static extern nint GetForegroundWindow();
 
     [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool RegisterHotKey(nint window, int id, uint modifiers, uint key);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool UnregisterHotKey(nint window, int id);
+
+    [DllImport("user32.dll")]
     internal static extern nint GetLastActivePopup(nint window);
 
     [DllImport("user32.dll")]
