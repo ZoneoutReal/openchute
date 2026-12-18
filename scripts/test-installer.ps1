@@ -1,6 +1,8 @@
 param(
     [Parameter(Mandatory=$true)][string]$Rid,
-    [Parameter(Mandatory=$true)][string]$Version
+    [Parameter(Mandatory=$true)][string]$Version,
+    [string]$BaselineSetup,
+    [string]$BaselineVersion = '0.2.1'
 )
 $ErrorActionPreference = 'Stop'
 $root = Join-Path $PSScriptRoot '..'
@@ -22,6 +24,17 @@ function Run-Setup($File) {
     if ($process.ExitCode -ne 0) { throw "Setup exited $($process.ExitCode)." }
 }
 try {
+    $oldExecutable = $null
+    if ($BaselineSetup) {
+        Run-Setup $BaselineSetup
+        $oldExecutable = Join-Path $install "versions\$BaselineVersion-$Rid\OpenChute.exe"
+        if (!(Test-Path $oldExecutable) -or (Get-ItemProperty $registration).DisplayVersion -ne $BaselineVersion) {
+            throw 'Baseline installation did not complete.'
+        }
+        $oldLink = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
+        if ($oldLink.TargetPath -ne $oldExecutable) { throw 'Baseline shortcut is incorrect.' }
+        Write-Host "PASS $Rid installation of previous public version $BaselineVersion."
+    }
     Run-Setup $setup
     if (!(Test-Path $installed)) { throw 'Installed executable missing.' }
     if ((Get-FileHash $installed).Hash -ne (Get-FileHash (Join-Path $bundle 'OpenChute.exe')).Hash) {
@@ -33,10 +46,20 @@ try {
     }
     $link = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
     if ($link.TargetPath -ne $installed) { throw 'Start Menu shortcut is incorrect.' }
+    if ($oldExecutable) {
+        $previousShortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'OpenChute (previous version).lnk'
+        $previous = (New-Object -ComObject WScript.Shell).CreateShortcut($previousShortcut)
+        if (!(Test-Path $oldExecutable) -or $previous.TargetPath -ne $oldExecutable) {
+            throw 'Upgrade did not retain previous version and recovery shortcut.'
+        }
+        if (!(Test-Path $sentinel)) { throw 'Upgrade removed user settings.' }
+        Write-Host "PASS $Rid upgrade from $BaselineVersion to $Version."
+    }
     Run-Setup $setup
     if (!(Test-Path $installed) -or !(Test-Path $sentinel)) { throw 'Reinstall lost installed files or settings.' }
     Run-Setup (Join-Path $install 'Uninstall.exe')
-    if ((Test-Path $installed) -or (Test-Path $registration) -or (Test-Path $shortcut)) {
+    if ((Test-Path $installed) -or (Test-Path $registration) -or (Test-Path $shortcut) -or
+        ($oldExecutable -and (Test-Path $oldExecutable))) {
         throw 'Uninstall left application files, registration, or shortcut.'
     }
     if (!(Test-Path $sentinel)) { throw 'Uninstall removed user settings.' }

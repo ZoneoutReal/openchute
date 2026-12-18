@@ -47,11 +47,36 @@ jobs:
           "MAKENSIS=$compiler" >> $env:GITHUB_ENV
       - name: Package
         run: python scripts/package.py --rid ${{ matrix.rid }} --installer
-      - name: Test per-user installer
+      - name: Test per-user installer and upgrade
         shell: pwsh
         run: |
           $version = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.Version
-          ./scripts/test-installer.ps1 -Rid ${{ matrix.rid }} -Version $version
+          $rid = '${{ matrix.rid }}'
+          $baselineVersion = '0.2.1'
+          $name = "OpenChute-$baselineVersion-$rid"
+          $baseline = Join-Path $env:RUNNER_TEMP "OpenChute-baseline-$rid"
+          New-Item -ItemType Directory -Force $baseline | Out-Null
+          $archive = Join-Path $baseline "$name.zip"
+          $url = "https://github.com/ZoneoutReal/openchute/releases/download/v$baselineVersion/$name.zip"
+          Invoke-WebRequest -Uri $url -OutFile $archive
+          $expected = if ($rid -eq 'win-arm64') {
+            '5167f59013a14f9d62eae94f7f6f328490b6ddddc088fcc8430b34ea5dd1ab8a'
+          } else {
+            '290ba78a564e471c58992984deb9af4634a6bbfef03b7100003092ab89124dc2'
+          }
+          if ((Get-FileHash $archive).Hash.ToLowerInvariant() -ne $expected) {
+            throw 'Previous release archive digest mismatch.'
+          }
+          Expand-Archive -LiteralPath $archive -DestinationPath $baseline
+          $setup = Join-Path $baseline "$name-setup.exe"
+          $source = Join-Path $baseline $name
+          $machine = if ($rid -eq 'win-arm64') { '43620' } else { '34404' }
+          Push-Location installer
+          try {
+            & $env:MAKENSIS "/DSOURCE=$source" "/DOUTPUT=$setup" "/DVERSION=$baselineVersion" "/DRID=$rid" "/DMACHINE=$machine" OpenChute.nsi
+            if ($LASTEXITCODE -ne 0) { throw 'Baseline setup compilation failed.' }
+          } finally { Pop-Location }
+          ./scripts/test-installer.ps1 -Rid $rid -Version $version -BaselineSetup $setup -BaselineVersion $baselineVersion
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
