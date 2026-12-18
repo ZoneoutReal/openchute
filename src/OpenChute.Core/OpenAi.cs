@@ -27,7 +27,8 @@ public sealed class OpenAiAssistant(HttpClient client, string credential, string
         available. In workflow mode use the current frame and step results to plan one next action at
         a time. Set continue=true after each action so the client can observe the result and you can
         verify the task. When all requested work has been verified, return an answer. If an action
-        fails, do not repeat it automatically. Ask for clarification when needed.
+        fails, do not repeat it automatically. If a dispatched edit is not yet visible, use wait
+        once and inspect again before deciding it failed. Ask for clarification when needed.
         The first image is the active window. When previous_window is present, the second image
         and its control labels are the most recent observation of the prior authorized window.
         Use that evidence for cross-app work and for the parent window of an owned dialog.

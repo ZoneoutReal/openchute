@@ -295,7 +295,12 @@ public partial class MainWindow
                     break;
                 }
 
-                await Task.Delay(Preferences.StepDelay, operation.Token);
+                // SendInput queues characters for the application. Allow custom document
+                // editors to consume the text and repaint before capturing the verification frame.
+                int settleDelay = proposal.Kind == "type_text"
+                    ? Math.Clamp(Preferences.StepDelay + (proposal.Text?.Length ?? 0) * 12, 700, 2500)
+                    : Preferences.StepDelay;
+                await Task.Delay(settleDelay, operation.Token);
             }
 
             if (!completed && Gate.IsCurrent(operation.Turn))
