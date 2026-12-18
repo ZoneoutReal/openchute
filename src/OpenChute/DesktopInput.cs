@@ -27,7 +27,8 @@ internal static class DesktopInput
         ["Left"] = 0x25, ["Right"] = 0x27, ["PageUp"] = 0x21, ["PageDown"] = 0x22,
         ["Home"] = 0x24, ["End"] = 0x23, ["Enter"] = 0x0D, ["Escape"] = 0x1B,
         ["A"] = 0x41, ["C"] = 0x43, ["F"] = 0x46, ["Z"] = 0x5A, ["Backspace"] = 0x08,
-        ["Space"] = 0x20
+        ["Space"] = 0x20, ["F2"] = 0x71,
+        ["B"] = 0x42, ["I"] = 0x49, ["U"] = 0x55, ["S"] = 0x53, ["D"] = 0x44, ["V"] = 0x56
     };
 
     internal static string LabelAt(DesktopWindow target, PixelBounds bounds, FrameRectangle rectangle)
@@ -47,7 +48,8 @@ internal static class DesktopInput
     }
 
     internal static async Task<bool> DispatchAsync(DesktopWindow target, PixelBounds bounds, string title,
-        Proposal proposal, int delay, Func<bool> claim, CancellationToken token, ControlSnapshot? expected = null)
+        Proposal proposal, int delay, Func<bool> claim, CancellationToken token, ControlSnapshot? expected = null,
+        bool officeFocusEstablished = false)
     {
         if (WindowAutomation.IsRestricted(target) || !Current(target, bounds, title))
             return false;
@@ -60,7 +62,7 @@ internal static class DesktopInput
             return false;
 
         if (proposal.Kind is "keypress" or "type_text" && !SafeFocusedElement(target,
-                proposal.Kind == "type_text" ? proposal.Text : null, expected))
+                proposal.Kind == "type_text" ? proposal.Text : null, expected, officeFocusEstablished))
             return false;
 
         token.ThrowIfCancellationRequested();
@@ -138,7 +140,8 @@ internal static class DesktopInput
         Native.GetForegroundWindow() == target.Handle && Native.IsWindowEnabled(target.Handle) &&
         (Native.GetLastActivePopup(target.Handle) == target.Handle || !Native.IsWindowVisible(Native.GetLastActivePopup(target.Handle)));
 
-    private static bool SafeFocusedElement(DesktopWindow target, string? text, ControlSnapshot? expected)
+    private static bool SafeFocusedElement(DesktopWindow target, string? text, ControlSnapshot? expected,
+        bool officeFocusEstablished)
     {
         try
         {
@@ -147,6 +150,22 @@ internal static class DesktopInput
                 return false;
             if (text is null)
                 return true;
+
+            // LibreOffice's custom VCL editor reports the SALFRAME window as focused,
+            // even when a verified cell, search box, document, or slide editor has focus.
+            // Only allow reviewed typing after this workflow has deliberately selected the
+            // local document surface. Current() separately rules out a foreground modal.
+            if (officeFocusEstablished && target.ProcessName.Equals("soffice.bin", StringComparison.OrdinalIgnoreCase) &&
+                element.Current.ControlType == ControlType.Window &&
+                element.Current.NativeWindowHandle == target.Handle &&
+                element.Current.ClassName.Equals("SALFRAME", StringComparison.OrdinalIgnoreCase) &&
+                element.Current.IsKeyboardFocusable &&
+                (expected is null || expected.ProcessId == target.ProcessId))
+            {
+                string title = Native.Title(target.Handle);
+                return new[] { "LibreOffice Calc", "LibreOffice Writer", "LibreOffice Impress" }
+                    .Any(editor => title.EndsWith(editor, StringComparison.Ordinal));
+            }
             if (expected is not null && !element.GetRuntimeId().SequenceEqual(expected.RuntimeId))
                 return false;
 
@@ -295,6 +314,9 @@ internal static class DesktopInput
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern uint SendInput(uint count, Input[] inputs, int size);
+
+    [DllImport("user32.dll")]
+    internal static extern uint GetClipboardSequenceNumber();
 
     [DllImport("user32.dll")]
     private static extern int GetSystemMetrics(int index);

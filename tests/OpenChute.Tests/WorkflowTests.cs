@@ -55,6 +55,25 @@ public sealed class WorkflowTests
     }
 
     [Fact]
+    public void CanvasPointCoordinatesNormalizeIntoAValidObservationRegion()
+    {
+        var drag = new Proposal("drag", "Select the row", null, null, new(100, 406, 0, 0), true,
+            End: new(630, 406)).Validate(Request);
+        Assert.Equal(new FrameRectangle(96, 402, 8, 8), drag.Rectangle);
+        Assert.Equal(100, drag.Rectangle!.X + drag.Rectangle.Width / 2);
+        Assert.Equal(Request.Controls[0].Bounds, new Proposal("click", "Open details", "1", null,
+            null, true).Validate(Request).Rectangle);
+        Assert.Equal(-2, new Proposal("scroll", "Scroll", null, null, new(100, 200, 0, 0),
+            Scroll: -240).Validate(Request).Scroll);
+        Assert.Throws<InvalidDataException>(() => new Proposal("click", "Outside window", null, null,
+            new(1000, 406, 0, 0), true).Validate(Request));
+        Assert.Throws<InvalidDataException>(() => new Proposal("click", "Invalid bounds", null, null,
+            new(100, 406, -1, 0), true).Validate(Request));
+        new Proposal("keypress", "Select the line", null, "Shift+End", null, true).Validate(Request);
+        Assert.Throws<InvalidDataException>(() => new Proposal("keypress", "Open shell", null, "Win+R", null, true).Validate(Request));
+    }
+
+    [Fact]
     public void RealtimeCallsNeedCurrentCompletedSpeechAndCannotReplay()
     {
         var tracker = new RealtimeTurnTracker();

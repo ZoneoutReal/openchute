@@ -113,6 +113,8 @@ public partial class MainWindow
                 takeover.Start();
             var steps = new List<StepResult>();
             PriorWindowObservation? priorWindow = null;
+            bool officeFocusEstablished = false;
+            uint? copiedClipboardSequence = null;
             for (int index = 0; index < MaximumSteps; index++)
             {
                 operation.Token.ThrowIfCancellationRequested();
@@ -125,7 +127,7 @@ public partial class MainWindow
                 SetPhase("Thinking");
 
                 var observation = await WindowObservation.ReadAsync(target, bounds, workflow, operation.Token,
-                    LatestFrame(target, bounds));
+                    steps.Count == 0 ? LatestFrame(target, bounds) : null);
                 if (!Gate.IsCurrent(operation.Turn) || !SameWindow(target, bounds, title))
                     return;
 
@@ -187,6 +189,10 @@ public partial class MainWindow
                     throw new InvalidOperationException("The selected control contains sensitive credentials.");
 
                 string stepTarget = DescribeStep(proposal, label, choices, title);
+                bool copy = proposal.Kind == "keypress" && string.Equals(proposal.Text, "Ctrl+C", StringComparison.OrdinalIgnoreCase);
+                bool paste = proposal.Kind == "keypress" && string.Equals(proposal.Text, "Ctrl+V", StringComparison.OrdinalIgnoreCase);
+                if (paste && copiedClipboardSequence != DesktopInput.GetClipboardSequenceNumber())
+                    throw new InvalidOperationException("Copy the intended source in this task before pasting it.");
                 var recentSwitches = steps.TakeLast(4).Where(step => step.Action == "switch_window").ToArray();
                 if (proposal.Kind == "switch_window" && recentSwitches.Length == 4 &&
                     recentSwitches.Select(step => step.Target).Distinct().Count() <= 2 &&
@@ -210,9 +216,13 @@ public partial class MainWindow
                 RestoreTargetFocus();
                 if (!takeover.Start())
                     throw new InvalidOperationException("Windows could not monitor input takeover.");
-                bool Claim() => !operation.Token.IsCancellationRequested && Gate.TryDispatch(operation.Turn, index);
+                bool Claim() => !operation.Token.IsCancellationRequested &&
+                    (!paste || copiedClipboardSequence == DesktopInput.GetClipboardSequenceNumber()) &&
+                    Gate.TryDispatch(operation.Turn, index);
 
-                var task = DispatchStepAsync(target, bounds, title, observation, control, proposal, choices, Claim, operation.Token);
+                uint clipboardBefore = copy ? DesktopInput.GetClipboardSequenceNumber() : 0;
+                var task = DispatchStepAsync(target, bounds, title, observation, control, proposal, choices, Claim,
+                    operation.Token, officeFocusEstablished);
                 dispatch = task;
                 bool applied;
                 try { applied = await task.WaitAsync(operation.Token); }
@@ -224,7 +234,19 @@ public partial class MainWindow
                     throw new InvalidOperationException("Windows could not verify the requested action. Check the app before retrying.");
 
                 if (proposal.Kind is "switch_window" or "launch_app")
+                {
                     priorWindow = new(title, controls, image);
+                    officeFocusEstablished = false;
+                }
+                else if (proposal.Kind is "click" or "double_click" or "drag" or "keypress" or "invoke")
+                    officeFocusEstablished = true;
+
+                if (copy)
+                {
+                    await Task.Delay(100, operation.Token);
+                    uint sequence = DesktopInput.GetClipboardSequenceNumber();
+                    copiedClipboardSequence = sequence != clipboardBefore ? sequence : null;
+                }
                 steps.Add(new(index + 1, proposal.Kind, stepTarget, "Windows confirmed action dispatch. Observe the result before the next step.", proposal.Message));
                 if (!workflow || proposal.ContinueWorkflow != true)
                 {
@@ -335,7 +357,7 @@ public partial class MainWindow
 
     private async Task<bool> DispatchStepAsync(DesktopWindow target, PixelBounds bounds, string title,
         WindowObservation observation, ControlSnapshot? control, Proposal proposal, IReadOnlyDictionary<string, DesktopWindow> choices,
-        Func<bool> claim, CancellationToken token)
+        Func<bool> claim, CancellationToken token, bool officeFocusEstablished)
     {
         if (proposal.Kind is "invoke" or "set_text")
         {
@@ -386,7 +408,7 @@ public partial class MainWindow
             if (!RegionMatches(oldFrame.Image, fresh.Image, rectangle))
                 return false;
         }
-        return await DesktopInput.DispatchAsync(target, bounds, title, proposal, Preferences.StepDelay, claim, token, control);
+        return await DesktopInput.DispatchAsync(target, bounds, title, proposal, Preferences.StepDelay, claim, token, control, officeFocusEstablished);
     }
 
     private static bool RegionMatches(BitmapSource before, BitmapSource after, FrameRectangle region)

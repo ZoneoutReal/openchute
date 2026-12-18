@@ -55,13 +55,33 @@ public sealed record Proposal(
 
     public Proposal Validate(TurnRequest turn)
     {
+        var control = turn.Controls.SingleOrDefault(item => item.Id == ControlId);
+        if (Kind is "click" or "double_click" or "move" or "drag" or "scroll" && Rectangle is null &&
+            control is { Bounds.IsValid: true })
+            return (this with { Rectangle = control.Bounds }).Validate(turn);
+
+        // Windows expresses wheel movement in 120-unit notches. Accept that equivalent
+        // form in addition to the advertised signed notch count, within the same limit.
+        if (Kind == "scroll" && Scroll is >= -960 and <= 960 &&
+            Math.Abs(Scroll.Value) >= 120 && Scroll.Value % 120 == 0)
+            return (this with { Scroll = Scroll.Value / 120 }).Validate(turn);
+
+        // A model can describe a pointer location as a point with no width or height.
+        // Give it a small observation rectangle while preserving the intended center.
+        if (Kind is "point" or "click" or "double_click" or "move" or "drag" or "scroll" &&
+            Rectangle is { Width: 0, Height: 0, X: >= 0 and < 1000, Y: >= 0 and < 1000 } point)
+        {
+            int halfWidth = Math.Min(4, Math.Min(point.X, 1000 - point.X));
+            int halfHeight = Math.Min(4, Math.Min(point.Y, 1000 - point.Y));
+            return (this with { Rectangle = new(point.X - halfWidth, point.Y - halfHeight,
+                Math.Max(1, halfWidth * 2), Math.Max(1, halfHeight * 2)) }).Validate(turn);
+        }
         int messageLimit = Kind == "answer" ? 6000 : 1000;
         if (string.IsNullOrWhiteSpace(Message) || Rectangle is { IsValid: false })
             throw new InvalidDataException("The assistant returned an invalid message or highlight.");
         if (Message.Length > messageLimit)
             throw new InvalidDataException("This response is too long to show. Ask for a shorter answer or one section at a time.");
 
-        var control = turn.Controls.SingleOrDefault(item => item.Id == ControlId);
         bool workflowAction = turn.Workflow && turn.Mode != AssistantMode.Guide;
         if (End is { IsValid: false } ||
             Annotations is { Count: > 12 } ||

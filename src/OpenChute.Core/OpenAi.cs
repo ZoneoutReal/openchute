@@ -32,12 +32,18 @@ public sealed class OpenAiAssistant(HttpClient client, string credential, string
         and its control labels are the most recent observation of the prior authorized window.
         Use that evidence for cross-app work. Only the active window permits actions. Avoid
         switching back to inspect facts already available in the prior observation and steps.
+        When the user asks for a read-only assessment, answer in the current app and switch apps
+        only when additional evidence is needed. Do not preemptively edit or transfer information.
         Use only the offered window IDs and app IDs. Coordinates are normalized to 0–1000 within
-        the current image. A point, move, click, scroll or drag starts at the center of rect; drag
-        ends at end. For annotations use rect for the shape or label bounds, or a zero-size rect
+        the current image. A point, move, click, scroll or drag starts at the center of rect (use
+        positive width and height for an observation region, or both zero for a specific point).
+        A pointer action may instead reference a visible control ID with rect=null. Drag ends at end.
+        Scroll is a signed number of wheel notches from -8 to 8, excluding zero. For annotations use rect for the shape or label bounds, or a zero-size rect
         for an arrow's starting point and end for its arrowhead. Return continue=false when the
         requested annotations are complete. For keyboard actions use one offered safe key chord. Prefer native set_text
-        to physical typing. Never request credential entry, transactions, sending data, destructive
+        to physical typing. Select and observe the intended editor or cell before physical typing.
+        Ctrl+V can paste only material copied by Ctrl+C during the current workflow.
+        Never request credential entry, transactions, sending data, destructive
         changes, installation, shells or system changes. A proposed action is not a completed action.
         Keep action messages concise for progress feedback. Speak directly to the user in a natural,
         conversational answer: lead with what they need to know, give a concrete recommendation or
@@ -68,7 +74,7 @@ public sealed class OpenAiAssistant(HttpClient client, string credential, string
                 "rect":{"type":"object","properties":{"x":{"type":"integer"},"y":{"type":"integer"},"width":{"type":"integer"},"height":{"type":"integer"}},"required":["x","y","width","height"],"additionalProperties":false},
                 "end":{"anyOf":[{"type":"null"},{"type":"object","properties":{"x":{"type":"integer"},"y":{"type":"integer"}},"required":["x","y"],"additionalProperties":false}]},
                 "text":{"type":["string","null"]},
-                "color":{"type":["string","null"]}
+                "color":{"anyOf":[{"type":"null"},{"type":"string","enum":["orange","green","blue","red","white"]}]}
               },"required":["kind","rect","end","text","color"],"additionalProperties":false
             }}]}
           },
@@ -91,8 +97,7 @@ public sealed class OpenAiAssistant(HttpClient client, string credential, string
         custom_instructions = turn.CustomInstructions,
         window_title = turn.WindowTitle,
         previous_window = turn.PriorWindow is { } prior ? new { title = prior.Title, controls = prior.Controls } : null,
-        keys = new[] { "Tab", "Shift+Tab", "Up", "Down", "Left", "Right", "PageUp", "PageDown", "Home", "End",
-            "Enter", "Escape", "Ctrl+A", "Ctrl+C", "Ctrl+F", "Ctrl+Z", "Backspace", "Space" }
+        keys = DesktopKeys.All
     });
 
     public Task<Proposal> ProposeAsync(TurnRequest turn, CancellationToken cancellationToken) =>

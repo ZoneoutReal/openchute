@@ -35,10 +35,13 @@ public static class DesktopKeys
     {
         "Tab", "Shift+Tab", "Up", "Down", "Left", "Right", "PageUp", "PageDown",
         "Home", "End", "Enter", "Escape", "Ctrl+A", "Ctrl+C", "Ctrl+F", "Ctrl+Z",
-        "Backspace", "Space"
+        "Backspace", "Space", "F2", "Shift+Home", "Shift+End", "Shift+Left", "Shift+Right",
+        "Shift+Up", "Shift+Down", "Ctrl+Home", "Ctrl+End", "Ctrl+Shift+Home", "Ctrl+Shift+End",
+        "Ctrl+B", "Ctrl+I", "Ctrl+U", "Ctrl+S", "Ctrl+D", "Ctrl+V"
     };
 
     public static bool IsAllowed(string key) => Supported.Contains(key);
+    public static IReadOnlyList<string> All => Supported.Order(StringComparer.OrdinalIgnoreCase).ToArray();
 }
 
 public enum ApprovalRequirement { Automatic, Review, Blocked }
