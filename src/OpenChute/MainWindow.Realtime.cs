@@ -9,6 +9,7 @@ public partial class MainWindow
     private LocalVoiceSession? localVoice;
     private bool liveMuted;
     private bool capturePausedForReply;
+    private bool resumeAfterReplyInterruption;
     private bool capturePausedForText;
     private bool HasContinuousVoice => liveSession is not null || localVoice is not null;
 
@@ -158,21 +159,46 @@ public partial class MainWindow
         }
         catch (Exception)
         {
-            if (Gate.IsCurrent(operation.Turn))
-            {
-                CancelTurn();
-                SetPhase("Audio unavailable");
-            }
-            return false;
+            if (!Gate.IsCurrent(operation.Turn))
+                return false;
+            // The requested work is complete even if the speaker is unavailable.
+            conversation.UpdateReply(message, streaming: false);
+            CheckTarget();
+            Status("The speaker is unavailable. Read the reply on screen.");
+            return true;
         }
         finally
         {
-            if (Gate.IsCurrent(operation.Turn))
+            // Release the microphone only after the audio device has actually stopped.
+            // A canceled turn's generation may already be invalid, but playback still
+            // owns this pause until its cleanup completes.
+            capturePausedForReply = false;
+            ApplyCaptureMute();
+            if (resumeAfterReplyInterruption)
             {
-                capturePausedForReply = false;
-                ApplyCaptureMute();
+                resumeAfterReplyInterruption = false;
+                if (voiceSession && work is null && visiblePanel == Panel.None)
+                {
+                    SetPhase(liveMuted ? "Muted" : "Listening");
+                    if (!liveMuted && !HasContinuousVoice)
+                        await StartVoiceCaptureAsync();
+                }
             }
         }
+    }
+
+    private bool InterruptSpokenReply()
+    {
+        if (!voiceSession || !capturePausedForReply || SessionState.Text != "Speaking")
+            return false;
+
+        resumeAfterReplyInterruption = true;
+        CancelTurn(preserveVoice: true);
+        monitoredTarget = TargetPicker.SelectedItem as DesktopWindow;
+        monitoredBounds = monitoredTarget is { } target && target.TryGetBounds(out var bounds) ? bounds : null;
+        SetPhase("Interrupting");
+        Status("Speak when the microphone is listening again.");
+        return true;
     }
 
     private void EndLiveSession()
@@ -182,7 +208,7 @@ public partial class MainWindow
         liveSession = null;
         localVoice = null;
         liveMuted = false;
-        capturePausedForReply = false;
+        resumeAfterReplyInterruption = false;
         capturePausedForText = false;
         UpdateMicrophoneControl();
         if (old is not null)
@@ -225,6 +251,8 @@ public partial class MainWindow
         if (capturePausedForReply)
             return;
 
+        if (SessionState.Text is "Connecting" or "Preparing voice")
+            return;
         SetPhase(muted ? "Muted" : "Listening");
         if (!muted && !HasContinuousVoice)
             await StartVoiceCaptureAsync();

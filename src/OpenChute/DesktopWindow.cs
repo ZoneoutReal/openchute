@@ -238,6 +238,12 @@ internal static class Native
             info.Work.Top + gutter, 0, 0, keepSizeOrderAndFocus);
     }
 
+    internal static PixelBounds MonitorWorkArea(PixelBounds bounds)
+    {
+        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+        return GetMonitorInfo(MonitorFromRect(ref bounds, 2), ref info) ? info.Work : bounds;
+    }
+
     internal static string ClosestAnchor(nint overlay)
     {
         var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
@@ -258,6 +264,9 @@ internal static class Native
 
     [DllImport("user32.dll")]
     private static extern nint MonitorFromWindow(nint window, uint flags);
+
+    [DllImport("user32.dll")]
+    private static extern nint MonitorFromRect(ref PixelBounds bounds, uint flags);
 
     [DllImport("user32.dll", EntryPoint = "GetMonitorInfoW")]
     private static extern bool GetMonitorInfo(nint monitor, ref MonitorInfo info);

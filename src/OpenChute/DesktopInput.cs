@@ -189,7 +189,9 @@ internal static class DesktopInput
             // Browser contenteditable regions (including diagram labels) may be exposed
             // as groups instead of edit controls. Still require focused, writable text.
             bool editableGroup = type == ControlType.Group && element.Current.IsKeyboardFocusable;
-            if (type != ControlType.Edit && type != ControlType.Document && !editableGroup)
+            bool spreadsheetCell = target.ProcessName.Equals("EXCEL", StringComparison.OrdinalIgnoreCase) &&
+                type == ControlType.DataItem && element.Current.HasKeyboardFocus && IsWithinTarget(element, target.Handle);
+            if (type != ControlType.Edit && type != ControlType.Document && !editableGroup && !spreadsheetCell)
                 return false;
 
             bool multiline = text.IndexOfAny(['\r', '\n', '\t']) >= 0;
@@ -218,7 +220,7 @@ internal static class DesktopInput
         title.EndsWith("LibreOffice Writer", StringComparison.Ordinal) ||
         title.EndsWith("LibreOffice Impress", StringComparison.Ordinal);
 
-    private static bool IsWithinTarget(AutomationElement element, nint window)
+    internal static bool IsWithinTarget(AutomationElement element, nint window)
     {
         var walker = TreeWalker.RawViewWalker;
         AutomationElement? current = element;

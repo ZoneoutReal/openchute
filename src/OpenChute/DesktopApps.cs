@@ -12,11 +12,36 @@ internal static class DesktopApps
         new("notepad", "Notepad", "notepad.exe"),
         new("calculator", "Calculator", "calc.exe"),
         new("paint", "Paint", "mspaint.exe"),
-        new("explorer", "File Explorer", "explorer.exe")
+        new("explorer", "File Explorer", "explorer.exe"),
+        new("word", "Microsoft Word", "WINWORD.EXE"),
+        new("excel", "Microsoft Excel", "EXCEL.EXE"),
+        new("powerpoint", "Microsoft PowerPoint", "POWERPNT.EXE")
     ];
 
     private static string? FindExecutable(Entry entry)
     {
+        if (entry.Id is "word" or "excel" or "powerpoint")
+        {
+            var programDirectories = new[]
+            {
+                Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+                Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
+                Environment.GetEnvironmentVariable("ProgramW6432")
+            };
+            foreach (string? root in programDirectories.Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                if (string.IsNullOrEmpty(root))
+                    continue;
+                foreach (string officeFolder in new[] { "Microsoft Office\\root\\Office16", "Microsoft Office\\Office16" })
+                {
+                    string file = Path.Combine(root, officeFolder, entry.Executable);
+                    if (File.Exists(file))
+                        return file;
+                }
+            }
+            return null;
+        }
+
         foreach (string directory in new[] { Environment.SystemDirectory, Environment.GetFolderPath(Environment.SpecialFolder.Windows) })
         {
             string file = Path.Combine(directory, entry.Executable);
@@ -45,7 +70,7 @@ internal static class DesktopApps
             var candidate = windows.FirstOrDefault(window => launched is not null && window.ProcessId == launched.Id)
                 ?? windows.FirstOrDefault(window => !before.Contains(window.Handle) &&
                     (window.Title.Contains(entry.Name, StringComparison.OrdinalIgnoreCase) ||
-                        window.ProcessName.Equals(id, StringComparison.OrdinalIgnoreCase)));
+                        window.ProcessName.Equals(Path.GetFileNameWithoutExtension(entry.Executable), StringComparison.OrdinalIgnoreCase)));
             if (candidate is not null && !WindowAutomation.IsRestricted(candidate))
                 return candidate;
             await Task.Delay(150, token);

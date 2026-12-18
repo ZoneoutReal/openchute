@@ -32,13 +32,32 @@ jobs:
         run: dotnet build OpenChute.slnx -c Release
       - name: Run deterministic tests
         run: dotnet test tests/OpenChute.Tests -c Release --no-build --logger trx
+      - name: Prepare NSIS compiler
+        shell: pwsh
+        run: |
+          $compiler = @("${env:ProgramFiles(x86)}\NSIS\makensis.exe", "$env:ProgramFiles\NSIS\makensis.exe") |
+              Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (!$compiler) {
+            choco install nsis --version=3.10 --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "NSIS installation failed." }
+            $compiler = @("${env:ProgramFiles(x86)}\NSIS\makensis.exe", "$env:ProgramFiles\NSIS\makensis.exe") |
+                Where-Object { Test-Path $_ } | Select-Object -First 1
+          }
+          if (!$compiler) { throw "NSIS compiler not found." }
+          "MAKENSIS=$compiler" >> $env:GITHUB_ENV
       - name: Package
-        run: python scripts/package.py --rid ${{ matrix.rid }}
+        run: python scripts/package.py --rid ${{ matrix.rid }} --installer
+      - name: Test per-user installer
+        shell: pwsh
+        run: |
+          $version = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.Version
+          ./scripts/test-installer.ps1 -Rid ${{ matrix.rid }} -Version $version
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: OpenChute-${{ matrix.rid }}
           path: |
             artifacts/*.zip
+            artifacts/*-setup.exe
             artifacts/*.sha256
             tests/**/TestResults/*.trx

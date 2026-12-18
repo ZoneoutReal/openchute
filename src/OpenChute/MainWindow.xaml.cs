@@ -118,6 +118,8 @@ public partial class MainWindow : Window
             return 0;
         if (id == TextShortcutId)
             OpenText_Click(this, new RoutedEventArgs());
+        else if (InterruptSpokenReply())
+            return 0;
         else if (voiceSession || work is not null || review is not null)
             Stop_Click(this, new RoutedEventArgs());
         else
@@ -206,6 +208,8 @@ public partial class MainWindow : Window
         }
         if (review is not null)
             OpenReview_Click(sender, args);
+        else if (InterruptSpokenReply())
+            return;
         else if (voiceSession || work is not null)
             Stop_Click(sender, args);
         else
@@ -289,6 +293,8 @@ public partial class MainWindow : Window
     {
         SessionState.Text = phase;
         System.Windows.Automation.AutomationProperties.SetItemStatus(IndicatorButton, phase);
+        IndicatorButton.ToolTip = phase == "Speaking" ? "Interrupt reply and keep listening" :
+            "Click to start or stop voice";
         UpdateMicrophoneControl();
     }
 
@@ -339,6 +345,7 @@ public partial class MainWindow : Window
         UpdateConnections();
         SetPhase(IdleState);
         PositionIndicator();
+        StartUpdateChecks();
     }
 
     private void OnClosed(object? sender, EventArgs args)
@@ -349,6 +356,8 @@ public partial class MainWindow : Window
             Native.UnregisterHotKey(source.Handle, TextShortcutId);
             source.RemoveHook(HandleShortcut);
         }
+        updateTimer.Stop();
+        updateLifetime.Cancel();
         CancelTurn();
         escapeShortcut.Dispose();
         takeover.Dispose();
@@ -576,11 +585,6 @@ public partial class MainWindow : Window
             voiceSession = false;
             EndLiveSession();
             escapeShortcut.Stop();
-        }
-        else if (capturePausedForReply)
-        {
-            capturePausedForReply = false;
-            ApplyCaptureMute();
         }
         SetPhase(IdleState);
         microphoneTimer.Stop();

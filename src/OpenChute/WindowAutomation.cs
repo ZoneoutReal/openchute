@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows.Automation;
 using OpenChute.Core;
@@ -25,6 +26,18 @@ internal static class WindowAutomation
         AutomationElement root = AutomationElement.FromHandle(target.Handle);
         var walker = TreeWalker.ControlViewWalker;
         var pending = new Queue<(AutomationElement Element, string? ButtonLabel)>();
+        // Large Office ribbons can consume the observation budget before the active
+        // document or cell is reached. Prefer the verified focused element first.
+        ControlSnapshot? focused = null;
+        try
+        {
+            if (AutomationElement.FocusedElement is { } element &&
+                DesktopInput.IsWithinTarget(element, target.Handle))
+                focused = Describe(element, target, processIds, bounds, "1");
+        }
+        catch (Exception error) when (error is ElementNotAvailableException or COMException) { }
+        if (focused is not null)
+            candidates.Add(focused);
         pending.Enqueue((root, null));
         int visited = 0;
 
@@ -41,7 +54,8 @@ internal static class WindowAutomation
                 if (visited > 1 && Describe(parent, target, processIds, bounds, (candidates.Count + 1).ToString()) is { } snapshot)
                 {
                     // WPF can expose a button's caption as a separate text child with the same name.
-                    if (snapshot.ControlType != ControlType.Text.Id || snapshot.Control.Name != buttonLabel)
+                    if ((snapshot.ControlType != ControlType.Text.Id || snapshot.Control.Name != buttonLabel) &&
+                        (focused is null || !snapshot.RuntimeId.SequenceEqual(focused.RuntimeId)))
                         candidates.Add(snapshot);
                     if (snapshot.ControlType == ControlType.Button.Id)
                         buttonLabel = snapshot.Control.Name;
@@ -76,6 +90,14 @@ internal static class WindowAutomation
         var walker = TreeWalker.ControlViewWalker;
         var root = AutomationElement.FromHandle(target.Handle);
         var pending = new Queue<AutomationElement>();
+        try
+        {
+            if (AutomationElement.FocusedElement is { } focused &&
+                DesktopInput.IsWithinTarget(focused, target.Handle) &&
+                focused.GetRuntimeId().SequenceEqual(original.RuntimeId))
+                pending.Enqueue(focused);
+        }
+        catch (Exception error) when (error is ElementNotAvailableException or COMException) { }
         pending.Enqueue(root);
         int visited = 0;
 
@@ -162,7 +184,10 @@ internal static class WindowAutomation
         bool canInvoke = allowed && inside && (state.ControlType == ControlType.Button || state.ControlType == ControlType.MenuItem) &&
             name.Length > 0 && element.TryGetCurrentPattern(InvokePattern.Pattern, out _);
         string? fingerprint = null;
-        if (allowed && inside && state.ControlType == ControlType.Edit &&
+        bool focusedSpreadsheetCell = target.ProcessName.Equals("EXCEL", StringComparison.OrdinalIgnoreCase) &&
+            state.ControlType == ControlType.DataItem && state.HasKeyboardFocus &&
+            DesktopInput.IsWithinTarget(element, target.Handle);
+        if (allowed && inside && (state.ControlType == ControlType.Edit || focusedSpreadsheetCell) &&
             element.TryGetCurrentPattern(ValuePattern.Pattern, out var pattern) &&
             pattern is ValuePattern value && !value.Current.IsReadOnly)
         {

@@ -242,7 +242,7 @@ public partial class MainWindow
 
     private async void BeginVoiceSession()
     {
-        if (workingOnAccount)
+        if (workingOnAccount || capturePausedForReply)
             return;
 
         CancelTurn();

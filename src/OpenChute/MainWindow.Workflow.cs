@@ -36,7 +36,7 @@ public partial class MainWindow
             if (Preferences.AutomaticActions)
                 description.Add("Routine navigation and local draft edits may run automatically. Other actions require review.");
         }
-        description.Add("Click the icon or use the session shortcut to stop.");
+        description.Add("Click the icon or use the session shortcut to interrupt a spoken reply or stop an active session. Press Escape twice to stop.");
 
         if (!RequestPermission(string.Join("\n\n", description), voice ? "Start voice session" : "Share desktop session"))
             return false;
@@ -118,6 +118,7 @@ public partial class MainWindow
             nint lastSurface = 0;
             bool officeFocusEstablished = false;
             uint? copiedClipboardSequence = null;
+            int staleRetries = 0;
             for (int index = 0; index < MaximumSteps; index++)
             {
                 operation.Token.ThrowIfCancellationRequested();
@@ -251,7 +252,17 @@ public partial class MainWindow
                 }
 
                 if (!SameWindow(owner, target, bounds, rawTitle))
-                    throw new InvalidOperationException("The target changed while waiting for approval.");
+                {
+                    // A transient menu may disappear when the review panel takes focus.
+                    // The approval applied to the observed surface, so request a new
+                    // proposal from the current authorized window without replaying it.
+                    if (!Native.IsExpectedForeground(owner) || ++staleRetries > 2)
+                        throw new InvalidOperationException("The target changed while waiting for approval.");
+                    steps.Add(new(index + 1, proposal.Kind, stepTarget,
+                        "No action was sent: the observed surface changed during review. Inspect the current surface and choose a different path."));
+                    officeFocusEstablished = false;
+                    continue;
+                }
 
                 SetPhase("Working");
                 Status(proposal.Message);
@@ -260,10 +271,15 @@ public partial class MainWindow
                 RestoreTargetFocus();
                 if (!takeover.Start())
                     throw new InvalidOperationException("Windows could not monitor input takeover.");
-                bool Claim() => !operation.Token.IsCancellationRequested &&
-                    (!paste || copiedClipboardSequence == DesktopInput.GetClipboardSequenceNumber()) &&
-                    SameWindow(owner, target, bounds, rawTitle) &&
-                    Gate.TryDispatch(operation.Turn, index);
+                bool claimed = false;
+                bool Claim()
+                {
+                    claimed = !operation.Token.IsCancellationRequested &&
+                        (!paste || copiedClipboardSequence == DesktopInput.GetClipboardSequenceNumber()) &&
+                        SameWindow(owner, target, bounds, rawTitle) &&
+                        Gate.TryDispatch(operation.Turn, index);
+                    return claimed;
+                }
 
                 uint clipboardBefore = copy ? DesktopInput.GetClipboardSequenceNumber() : 0;
                 var task = DispatchStepAsync(target, bounds, rawTitle, observation, control, proposal, choices, Claim,
@@ -276,7 +292,18 @@ public partial class MainWindow
                 if (!Gate.IsCurrent(operation.Turn))
                     return;
                 if (!applied)
-                    throw new InvalidOperationException("Windows could not verify the requested action. Check the app before retrying.");
+                {
+                    if (claimed || !Native.IsExpectedForeground(owner) ||
+                        (paste && copiedClipboardSequence != DesktopInput.GetClipboardSequenceNumber()) ||
+                        ++staleRetries > 2)
+                        throw new InvalidOperationException("Windows could not verify the requested action. Check the app before retrying.");
+
+                    steps.Add(new(index + 1, proposal.Kind, stepTarget,
+                        "No action was sent: Windows could not verify the target. Inspect the current surface and choose a different path."));
+                    officeFocusEstablished = false;
+                    continue;
+                }
+                staleRetries = 0;
 
                 if (proposal.Kind is "switch_window" or "launch_app")
                 {

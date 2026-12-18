@@ -98,11 +98,27 @@ internal sealed class ConversationOverlay : Window
         if (!IsVisible)
             Show();
         nint handle = new WindowInteropHelper(this).EnsureHandle();
+        var work = Native.MonitorWorkArea(bounds);
+        var dpi = VisualTreeHelper.GetDpi(this);
+        int gutter = (int)Math.Ceiling(8 * dpi.DpiScaleX);
+        int visibleLeft = Math.Max(work.Left, bounds.Left);
+        int visibleRight = Math.Min(work.Right, bounds.Right);
+        int width = Math.Max(0, visibleRight - visibleLeft);
+        // Keep the reply readable for a narrow dialog and fully on the monitor when
+        // the selected window is partially offscreen or moves across different DPIs.
+        Width = Math.Min(340, Math.Min(Math.Max(180, (width - 2 * gutter) / dpi.DpiScaleX),
+            Math.Max(80, (work.Width - 2 * gutter) / dpi.DpiScaleX)));
+        scroll.MaxHeight = Math.Min(250, Math.Max(40, (work.Height - 48 * dpi.DpiScaleY) / dpi.DpiScaleY));
         UpdateLayout();
         if (Native.GetWindowRect(handle, out var own))
         {
-            int x = Math.Max(bounds.Left + 8, bounds.Right - own.Width - 18);
-            int y = Math.Clamp(bounds.Top + 96, bounds.Top + 8, Math.Max(bounds.Top + 8, bounds.Bottom - own.Height - 12));
+            int x = Math.Clamp(visibleRight - own.Width - gutter, work.Left + gutter,
+                Math.Max(work.Left + gutter, work.Right - own.Width - gutter));
+            int top = Math.Max(work.Top + gutter, bounds.Top + gutter);
+            int bottom = Math.Min(work.Bottom, bounds.Bottom);
+            int y = Math.Clamp(bounds.Top + (int)(96 * dpi.DpiScaleY), top,
+                Math.Max(top, bottom - own.Height - gutter));
+            y = Math.Clamp(y, work.Top + gutter, Math.Max(work.Top + gutter, work.Bottom - own.Height - gutter));
             Native.SetWindowPos(handle, -1, x, y, 0, 0, 0x0001 | 0x0010 | 0x0040);
         }
     }

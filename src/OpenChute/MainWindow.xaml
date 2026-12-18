@@ -42,7 +42,7 @@
   <StackPanel HorizontalAlignment="Center">
     <Grid MinWidth="140" HorizontalAlignment="Center">
     <Button x:Name="IndicatorButton" AutomationProperties.Name="OpenChute activity"
-            AutomationProperties.HelpText="Click to start or stop voice. Hover for microphone and close controls. Right-click for typing, settings and review."
+            AutomationProperties.HelpText="Click to start or stop voice, or interrupt a spoken reply. Hover for microphone and close controls. Right-click for typing, settings and review."
             MouseEnter="HoverControls_Enter" MouseLeave="HoverControls_Leave"
             Content="{Binding Text, ElementName=SessionState}" Click="Indicator_Click" PreviewMouseLeftButtonDown="IndicatorPointerDown" PreviewMouseMove="IndicatorPointerMove" Padding="0" Margin="0,0,0,4" HorizontalAlignment="Center"
             Cursor="Hand" Background="Transparent" BorderThickness="0">
@@ -55,6 +55,7 @@
           <MenuItem Header="Clear screen annotations" Click="ClearDrawings_Click" />
           <Separator />
           <MenuItem Header="Settings" Click="ToggleSettings_Click" />
+          <MenuItem x:Name="UpdateMenu" Header="Check for updates" Click="UpdateMenu_Click" />
           <MenuItem Header="Stop" InputGestureText="Esc twice" Click="Stop_Click" />
           <MenuItem Header="Hide" Click="Minimize_Click" />
           <MenuItem Header="Quit" Click="Quit_Click" />
@@ -248,6 +249,14 @@
             </ComboBox>
             <Button Content="Save preferences" Click="SavePreferences_Click" Style="{StaticResource SendButton}" HorizontalAlignment="Left"/>
             <TextBlock Text="{Binding Text, ElementName=StatusText}" TextWrapping="Wrap" Margin="0,8,0,0" />
+            <Separator Margin="0,12,0,8" />
+            <TextBlock Text="Updates" Style="{StaticResource FieldLabel}" />
+            <TextBlock x:Name="UpdateStatus" TextWrapping="Wrap" Margin="0,0,0,6" />
+            <WrapPanel>
+              <Button x:Name="CheckUpdatesButton" Content="Check for updates" Click="CheckUpdates_Click" />
+              <Button x:Name="InstallUpdateButton" Content="Install update" Click="InstallUpdate_Click"
+                      Visibility="Collapsed" />
+            </WrapPanel>
           </StackPanel>
         </StackPanel>
       </ScrollViewer>
