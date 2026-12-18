@@ -156,15 +156,22 @@ internal static class DesktopInput
             // Only allow reviewed typing after this workflow has deliberately selected the
             // local document surface. Current() separately rules out a foreground modal.
             if (officeFocusEstablished && target.ProcessName.Equals("soffice.bin", StringComparison.OrdinalIgnoreCase) &&
-                element.Current.ControlType == ControlType.Window &&
-                element.Current.NativeWindowHandle == target.Handle &&
-                element.Current.ClassName.Equals("SALFRAME", StringComparison.OrdinalIgnoreCase) &&
-                element.Current.IsKeyboardFocusable &&
                 (expected is null || expected.ProcessId == target.ProcessId))
             {
                 string title = Native.Title(target.Handle);
-                return new[] { "LibreOffice Calc", "LibreOffice Writer", "LibreOffice Impress" }
+                bool officeDocument = new[] { "LibreOffice Calc", "LibreOffice Writer", "LibreOffice Impress" }
                     .Any(editor => title.EndsWith(editor, StringComparison.Ordinal));
+                bool frame = element.Current.ControlType == ControlType.Window &&
+                    element.Current.NativeWindowHandle == target.Handle &&
+                    element.Current.ClassName.Equals("SALFRAME", StringComparison.OrdinalIgnoreCase) &&
+                    element.Current.IsKeyboardFocusable;
+                // Writer also exposes a selected text paragraph as a custom accessibility
+                // element. Require the provider to advertise that its value is writable.
+                bool writableCustom = element.Current.ControlType == ControlType.Custom &&
+                    element.TryGetCurrentPattern(ValuePattern.Pattern, out var customPattern) &&
+                    customPattern is ValuePattern { Current.IsReadOnly: false };
+                if (officeDocument && (frame || writableCustom))
+                    return true;
             }
             if (expected is not null && !element.GetRuntimeId().SequenceEqual(expected.RuntimeId))
                 return false;
