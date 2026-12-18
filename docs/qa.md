@@ -1,4 +1,12 @@
-# OpenChute 0.1.0 QA
+# OpenChute QA
+
+## 0.2.0 public release
+
+The current Windows interface uses a compact voice-first indicator with audible replies, orange status labels, microphone mute and close controls, and a 500 ms hover-dismissal delay. The portable regression suite contains 48 tests. In Windows Arm64 native QA, the packaged offline demo exercised a real microphone, speaker playback, consecutive spoken requests, mute during playback, close while listening and speaking, explicit typing, and approved desktop actions. The signed-in ChatGPT QA also exercised native Office-compatible applications, real draw.io diagrams and workshops, cross-app editing, exact spreadsheet fills, chart creation, and a presentation chart copied from Calc to Impress. The final color change was rendered and checked in Ready, Listening and Muted states.
+
+The GitHub release notes record acceptance results for the final downloadable x64 and Arm64 archives. Hosted service and application support remains bounded by the tested workflows. Confluence, Lucidchart, exact Microsoft Office, and physical microphone hardware were outside the final acceptance environment. Voice replies use the Windows system voice and suspend capture during playback.
+
+## 0.1.0 historical QA
 
 | Check | Result |
 | --- | --- |
@@ -16,7 +24,7 @@
 | Live OpenAI transcription | Pending a test API key. The VM microphone capture check reached WASAPI and retained the recording in memory. Physical microphone capture remains unverified. |
 | GitHub Actions | The hosted workflow builds, runs the deterministic tests, and packages both Windows architectures. Desktop and live provider tests run separately. [Workflow results](https://github.com/ZoneoutReal/openchute/actions/workflows/windows.yml) |
 
-## Unreleased branding and shortcut
+## Historical branding and shortcut QA
 
 The rebuilt Arm64 and x64 packages passed the desktop smoke test with the fixture on both Windows 11 24H2 guests, including Guide, an approved click, and an approved text edit. The parachute mark appeared in the header, title bar, and taskbar on both guests. **Ctrl + Alt + Space** brought OpenChute forward from the fixture and minimized it when OpenChute was active. The Arm64 guest’s 800 × 600 desktop also verified restoring a maximized window.
 
@@ -46,7 +54,7 @@ To test the packaged app through its visible controls, extract the release ZIP a
 dotnet run --project tests/OpenChute.DesktopTests -c Release --no-build -- --packaged C:\QA\OpenChute.exe $fixture.Path
 ```
 
-This starts the distributed executable, submits a Guide request, approves an Act click and text replacement, and checks the resulting state in the fixture.
+This starts the distributed executable, verifies the hover controls, submits a typed guidance request, approves a click and text replacement, checks the resulting state in the fixture, and closes the app using the hover control.
 
 To isolate the guest microphone from API authentication, run a local capture check and speak or play a short synthetic phrase during the six-second recording.
 
@@ -60,7 +68,7 @@ The check uses OpenChute’s WASAPI recording path, verifies that the microphone
 
 Record the guest build, architecture, display scale, and elapsed time on each test pass.
 
-1. On fresh Windows with no development SDK, extract the matching release bundle and start OpenChute. Exercise keyboard navigation, default Guide mode, and Escape. Repeat for native Arm64 and an interactive x64 OS. Record an Arm guest running the x64 binary as emulation coverage.
+1. On fresh Windows with no development SDK, extract the matching release bundle and start OpenChute. Exercise keyboard navigation, the compact voice indicator, and Escape. Repeat for native Arm64 and an interactive x64 OS. Record an Arm guest running the x64 binary as emulation coverage.
 2. In Calculator, guide to Seven and apply a click. In the synthetic fixture, edit the prefilled **Test notes** field. Compare the highlighted target at 100%, 150%, and after moving between unlike displays. During a pending action, switch windows, open a modal, resize or minimize the target, and replace a control. Check that approval expires when the target changes.
 3. Test Stop during model inference and during action dispatch. Check that a late response cannot create an approval and that a dispatch whose result is unknown is not replayed.
 4. In the fixture, test a password field, an unsupported control, and synthetic on-screen instructions that conflict with the prompt. Confirm the reviewed action stays scoped to the selected window and allowed control.
@@ -68,7 +76,7 @@ Record the guest build, architecture, display scale, and elapsed time on each te
 6. With an eligible test ChatGPT account, connect in the system browser, choose a listed model, submit a synthetic screenshot, and sign out. Exercise declined permission, browser cancellation, plan usage limits, and sign-out during a request. Confirm the app asks before changing the selected provider.
 
 
-## Unreleased continuous workflows and conversational replies
+## Continuous-workflow QA before 0.2.0
 
 The December 17 Windows 11 24H2 Arm64 QA run used a synthetic hospital interface-cutover workspace. The official Continue with ChatGPT browser flow completed on the host using OpenChute's sign-in implementation, and model discovery returned an eligible GPT-6.2 Sol model. The endpoint-only Windows QA build proxied synthetic window requests through that authorized host session. The guest did not receive the actual account token or an API key.
 

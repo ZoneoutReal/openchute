@@ -4,18 +4,18 @@ OpenChute is an independent, open-source Windows assistant. Ask questions by voi
 
 ## Download for Windows
 
-1. Use Windows 11 24H2 or newer. Download the ZIP and matching `.sha256` file for your **System type** in **Settings → System → About**. Choose `win-x64` for x64 or `win-arm64` for Arm64. [GitHub Releases](https://github.com/ZoneoutReal/openchute/releases)
-2. Verify the SHA-256 checksum, extract the entire ZIP, and open **OpenChute.exe**. The preview packages are unsigned and bundle the .NET runtime.
+1. Use Windows 11 24H2 or newer. Download the ZIP and matching `.sha256` file for your **System type** in **Settings → System → About**. Choose `win-x64` for x64 or `win-arm64` for Arm64. [Latest GitHub release](https://github.com/ZoneoutReal/openchute/releases/latest)
+2. Verify the SHA-256 checksum, extract the entire ZIP, and open **OpenChute.exe**. The packages are unsigned and bundle the .NET runtime.
 
 To verify a ZIP in PowerShell, compare the output with the value in its matching `.sha256` file.
 
 ```powershell
-Get-FileHash .\OpenChute-0.1.0-win-x64.zip -Algorithm SHA256
+Get-FileHash .\OpenChute-0.2.0-win-x64.zip -Algorithm SHA256
 ```
 
 ## Try OpenChute
 
-The current source build opens as a small icon and status at the top of the screen. The published 0.1.0 preview uses the earlier Guide and Act interface. [Preview guide](https://github.com/ZoneoutReal/openchute/blob/v0.1.0/README.md)
+OpenChute 0.2.0 opens as a small orange icon and status label at the top of the screen. Hover for microphone and close controls, then talk naturally while you work.
 
 1. Right-click the icon and choose **Settings** to connect a model. Choose Continue with ChatGPT to use an eligible ChatGPT plan, or connect an OpenAI API key.
 2. Focus the app you want help with and press **Ctrl + Alt + Space**. Grant the first-use permissions, then speak when the icon says **Listening**. OpenChute submits the request after a pause, speaks the reply using the Windows system voice, and returns to listening. Hover over the icon to reveal microphone and close controls. The microphone turns red with a slash when muted.
