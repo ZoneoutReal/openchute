@@ -169,7 +169,13 @@ internal static class DesktopInput
                 bool writableCustom = element.Current.ControlType == ControlType.Custom &&
                     element.TryGetCurrentPattern(ValuePattern.Pattern, out var customPattern) &&
                     customPattern is ValuePattern { Current.IsReadOnly: false };
-                if (officeDocument && (frame || writableCustom))
+                // Impress can report its presentation document while a selected text
+                // box is editing. Verify the document belongs to this exact window.
+                bool presentationDocument = title.EndsWith("LibreOffice Impress", StringComparison.Ordinal) &&
+                    element.Current.ControlType == ControlType.Document &&
+                    element.Current.Name.EndsWith(" - LibreOffice Presentation", StringComparison.Ordinal) &&
+                    IsWithinTarget(element, target.Handle);
+                if (officeDocument && (frame || writableCustom || presentationDocument))
                     return true;
             }
             if (expected is not null && !element.GetRuntimeId().SequenceEqual(expected.RuntimeId))
@@ -201,6 +207,20 @@ internal static class DesktopInput
         {
             return false;
         }
+    }
+
+    private static bool IsWithinTarget(AutomationElement element, nint window)
+    {
+        var walker = TreeWalker.RawViewWalker;
+        AutomationElement? current = element;
+        for (int depth = 0; current is not null && depth < 32; depth++, current = walker.GetParent(current))
+        {
+            if (current.Current.NativeWindowHandle == window)
+                return true;
+            if (current.Current.NativeWindowHandle != 0)
+                return GetAncestor(current.Current.NativeWindowHandle, GaRoot) == window;
+        }
+        return false;
     }
 
     private static bool IsPasswordAt(Point point)
