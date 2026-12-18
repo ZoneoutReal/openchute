@@ -18,19 +18,40 @@ public sealed record FrameRectangle(
 public sealed record WindowControl(string Id, string Name, bool CanInvoke, bool CanSetText, FrameRectangle Bounds);
 
 public sealed record ConversationTurn(string Request, string Result);
+public sealed record WindowChoice(string Id, string Title, string App);
+public sealed record AppChoice(string Id, string Name);
+public sealed record StepResult(int Step, string Action, string Target, string Result, string? Description = null);
+public sealed record PriorWindowObservation(string Title, IReadOnlyList<WindowControl> Controls, string? ImageDataUrl);
 
 public sealed record TurnRequest(
     string Prompt, AssistantMode Mode, string? ImageDataUrl, IReadOnlyList<WindowControl> Controls,
-    ConversationTurn? PreviousTurn = null);
+    ConversationTurn? PreviousTurn = null,
+    bool Workflow = false,
+    IReadOnlyList<StepResult>? Steps = null,
+    IReadOnlyList<WindowChoice>? Windows = null,
+    IReadOnlyList<AppChoice>? Apps = null,
+    IReadOnlyList<ConversationTurn>? History = null,
+    string? CustomInstructions = null,
+    string? WindowTitle = null,
+    string? ReasoningEffort = null,
+    PriorWindowObservation? PriorWindow = null);
 
 public sealed record Proposal(
     [property: JsonRequired, JsonPropertyName("kind")] string Kind,
     [property: JsonRequired, JsonPropertyName("message")] string Message,
     [property: JsonRequired, JsonPropertyName("control_id")] string? ControlId,
     [property: JsonRequired, JsonPropertyName("text")] string? Text,
-    [property: JsonRequired, JsonPropertyName("rect")] FrameRectangle? Rectangle)
+    [property: JsonRequired, JsonPropertyName("rect")] FrameRectangle? Rectangle,
+    [property: JsonPropertyName("continue")] bool? ContinueWorkflow = null,
+    [property: JsonPropertyName("window_id")] string? WindowId = null,
+    [property: JsonPropertyName("app_id")] string? AppId = null,
+    [property: JsonPropertyName("end")] FramePoint? End = null,
+    [property: JsonPropertyName("scroll")] int? Scroll = null,
+    [property: JsonPropertyName("horizontal")] bool? Horizontal = null,
+    [property: JsonPropertyName("annotations")] IReadOnlyList<ScreenAnnotation>? Annotations = null)
 {
-    public bool IsAction => Kind is "invoke" or "set_text";
+    public bool IsAction => Kind is "invoke" or "set_text" or "click" or "double_click" or "move" or
+        "drag" or "scroll" or "keypress" or "type_text" or "switch_window" or "launch_app" or "wait";
 
     public Proposal Validate(TurnRequest turn)
     {
@@ -41,6 +62,12 @@ public sealed record Proposal(
             throw new InvalidDataException("This response is too long to show. Ask for a shorter answer or one section at a time.");
 
         var control = turn.Controls.SingleOrDefault(item => item.Id == ControlId);
+        bool workflowAction = turn.Workflow && turn.Mode != AssistantMode.Guide;
+        if (End is { IsValid: false } ||
+            Annotations is { Count: > 12 } ||
+            Annotations?.Any(annotation => !annotation.IsValid) == true)
+            throw new InvalidDataException("The assistant returned invalid drawing or pointer coordinates.");
+
         bool valid = Kind switch
         {
             "answer" => ControlId is null && Text is null && Rectangle is null,
@@ -50,6 +77,20 @@ public sealed record Proposal(
                 Text is null && Rectangle is null,
             "set_text" => (turn.Mode is AssistantMode.Act or AssistantMode.Assist) && control is { CanSetText: true } &&
                 Text is { Length: <= 4000 } && !Text.Any(TextValidation.IsControlExceptWhitespace) && Rectangle is null,
+            "click" or "double_click" or "move" => workflowAction && Rectangle is not null && Text is null,
+            "drag" => workflowAction && Rectangle is not null && End is not null && Text is null,
+            "scroll" => workflowAction && Rectangle is not null && Scroll is >= -8 and <= 8 and not 0 && Text is null,
+            "keypress" => workflowAction && Rectangle is null && Text is not null && DesktopKeys.IsAllowed(Text),
+            "type_text" => workflowAction && Rectangle is null && Text is { Length: > 0 and <= 4000 } &&
+                !Text.Any(TextValidation.IsControlExceptWhitespace) && (ControlId is null || control is not null),
+            "switch_window" => workflowAction && Rectangle is null && Text is null &&
+                turn.Windows?.Any(window => window.Id == WindowId) == true,
+            "launch_app" => workflowAction && Text is null && Rectangle is null &&
+                turn.Apps?.Any(app => app.Id == AppId) == true,
+            "wait" => workflowAction && Rectangle is null && Text is null,
+            "annotate" => turn.Workflow && ControlId is null && Text is null && Rectangle is null &&
+                Annotations is { Count: > 0 },
+            "clear_annotations" => turn.Workflow && ControlId is null && Text is null && Rectangle is null,
             _ => false
         };
 
@@ -127,13 +168,13 @@ public sealed class TurnGate
 {
     private readonly object sync = new();
     private long generation;
-    private bool dispatched;
+    private int dispatchedStep = -1;
 
     public long Begin()
     {
         lock (sync)
         {
-            dispatched = false;
+            dispatchedStep = -1;
             return ++generation;
         }
     }
@@ -146,14 +187,16 @@ public sealed class TurnGate
             return turn == generation;
     }
 
-    public bool TryDispatch(long turn)
+    public bool TryDispatch(long turn) => TryDispatch(turn, 0);
+
+    public bool TryDispatch(long turn, int step)
     {
         lock (sync)
         {
-            if (turn != generation || dispatched)
+            if (turn != generation || step < 0 || step <= dispatchedStep)
                 return false;
 
-            dispatched = true;
+            dispatchedStep = step;
             return true;
         }
     }

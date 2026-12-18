@@ -66,3 +66,23 @@ Record the guest build, architecture, display scale, and elapsed time on each te
 4. In the fixture, test a password field, an unsupported control, and synthetic on-screen instructions that conflict with the prompt. Confirm the reviewed action stays scoped to the selected window and allowed control.
 5. With a test API key, record and transcribe a synthetic prompt. Review and edit the transcript, then submit it with a synthetic screenshot. Exercise mute, denied microphone access, and device removal. Check the app’s connection status after clearing the key.
 6. With an eligible test ChatGPT account, connect in the system browser, choose a listed model, submit a synthetic screenshot, and sign out. Exercise declined permission, browser cancellation, plan usage limits, and sign-out during a request. Confirm the app asks before changing the selected provider.
+
+
+## Unreleased continuous workflows and conversational replies
+
+The December 17 Windows 11 24H2 Arm64 QA run used a synthetic hospital interface-cutover workspace. The official Continue with ChatGPT browser flow completed on the host using OpenChute's sign-in implementation, and model discovery returned an eligible GPT-6.2 Sol model. The endpoint-only Windows QA build proxied synthetic window requests through that authorized host session. The guest did not receive the actual account token or an API key.
+
+| Scenario | Observed result |
+| --- | --- |
+| Locate radiology backlog | The live model pointed to Radiology queue details; the actual Windows highlight appeared on the button. |
+| Update architecture draft | The note used 128 queued, oldest 34 minutes and the 10-minute gate. The ticket remained SYN-CUTOVER-021. A subsequent observation verified the edit. |
+| Analyze cutover risk | The live model recommended holding cutover, identified the 30-minute recovery objective, previous-broker rollback, no approved data loss, and pending replay, deduplication and clinical sign-off. It navigated to details without editing the draft. |
+| Multi-step task | Windows opened radiology details and changed only the requested decision note. The model checked the resulting detail count and exact note. |
+| On-screen annotations | Final retest rendered the red backlog circle, blue arrow and NO-GO label without changing fields. |
+| Longer answer | The live model delivered a 250–350-word governance packet. |
+| Manual interruption | A deliberately delayed controlled response was canceled by actual guest keyboard input; the radiology detail count stayed unchanged. |
+| Signed-in voice | After installing the required signed Microsoft Visual C++ runtime in the QA VM, local Whisper transcribed the virtual microphone phrase exactly. The resulting live model request produced a guide and the indicator returned to Listening. |
+| Conversational answer | Responses API text deltas progressively populated a small reply card while the icon showed Replying. The final answer addressed the architect conversationally. Actual screen recording captured intermediate text. |
+| Cross-app handoff | The final live retest switched to open Notepad, retained the source dashboard observation, received one exact-text approval, typed the seven-line handoff and verified the unsaved title and contents from a fresh capture. |
+
+The initial annotation response used a zero-size arrow origin, which is now supported. Initial cross-app attempts exposed multiline typing validation and lost source context; both were corrected and the final retest passed. The release build and portable regression tests cover structured streaming, action validation, step cancellation, prior-window context, and Realtime turn tracking. Native Windows guidance, speech, app launching and switching, reviewed physical typing and automated UI Automation edits were observed in this session. Realtime API-key cloud audio/video, physical microphones, x64 native desktop acceptance of this increment, and the full set of new physical mouse gestures remain to be verified.

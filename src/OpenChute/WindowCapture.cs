@@ -14,17 +14,17 @@ namespace OpenChute;
 
 internal sealed record CapturedWindow(PixelBounds Bounds, BitmapSource Image)
 {
-    internal string Encode()
+    internal string Encode(int maximumDimension = 1600, int quality = 88)
     {
         BitmapSource image = Image;
-        if (Math.Max(Image.PixelWidth, Image.PixelHeight) > 1600)
+        if (Math.Max(Image.PixelWidth, Image.PixelHeight) > maximumDimension)
         {
-            double scale = 1600d / Math.Max(Image.PixelWidth, Image.PixelHeight);
+            double scale = (double)maximumDimension / Math.Max(Image.PixelWidth, Image.PixelHeight);
             image = new TransformedBitmap(Image, new ScaleTransform(scale, scale));
         }
 
         using var buffer = new MemoryStream();
-        var encoder = new JpegBitmapEncoder { QualityLevel = 88 };
+        var encoder = new JpegBitmapEncoder { QualityLevel = quality };
         encoder.Frames.Add(BitmapFrame.Create(image));
         encoder.Save(buffer);
         return "data:image/jpeg;base64," + Convert.ToBase64String(buffer.GetBuffer(), 0, (int)buffer.Length);
@@ -38,7 +38,16 @@ internal static class WindowCapture
     private static readonly Guid Direct3DDxgiAccess = new("A9B3D012-3DF2-4EE3-B8D1-8695F457D3C1");
     private static readonly Guid Texture2D = new("6F15AAF2-D208-4E89-9AB4-489535D34F9C");
 
-    internal static async Task<CapturedWindow> GetFrameAsync(DesktopWindow target, CancellationToken token)
+    internal static Task<CapturedWindow> GetFrameAsync(DesktopWindow target, CancellationToken token) =>
+        CaptureAsync(target, null, token);
+
+    internal static async Task StreamFramesAsync(DesktopWindow target, Action<CapturedWindow> frame, CancellationToken token)
+    {
+        await CaptureAsync(target, frame, token);
+    }
+
+    private static async Task<CapturedWindow> CaptureAsync(DesktopWindow target,
+        Action<CapturedWindow>? streaming, CancellationToken token)
     {
         if (!GraphicsCaptureSession.IsSupported())
             throw new InvalidOperationException("Window capture is unavailable on this Windows display.");
@@ -73,6 +82,8 @@ internal static class WindowCapture
             var ready = new TaskCompletionSource<BitmapSource>(TaskCreationOptions.RunContinuationsAsynchronously);
             var frameLock = new object();
             bool finished = false;
+            long lastFrame = 0;
+            var streamFailed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
             void OnFrame(Direct3D11CaptureFramePool source, object args)
             {
@@ -85,22 +96,37 @@ internal static class WindowCapture
                         using var frame = source.TryGetNextFrame();
                         if (frame is null)
                             return;
+                        long now = Environment.TickCount64;
+                        if (streaming is not null && now - lastFrame < 400)
+                            return;
                         if (frame.ContentSize.Width != bounds.Width || frame.ContentSize.Height != bounds.Height)
                             throw new InvalidOperationException("The window size changed or Windows reported different capture bounds. Try again.");
                         var bitmap = ReadBitmap(frame.Surface, d3d, immediate,
                             frame.ContentSize.Width, frame.ContentSize.Height);
                         if (bitmap is not null)
+                        {
+                            lastFrame = now;
                             ready.TrySetResult(bitmap);
+                            if (streaming is not null)
+                                streaming(new(bounds, bitmap));
+                        }
                     }
                     catch (Exception error)
                     {
                         ready.TrySetException(error);
+                        if (streaming is not null)
+                            streamFailed.TrySetException(error);
                     }
                 }
             }
 
-            void OnClosed(GraphicsCaptureItem source, object args) =>
-                ready.TrySetException(new InvalidOperationException("The selected window closed."));
+            void OnClosed(GraphicsCaptureItem source, object args)
+            {
+                var error = new InvalidOperationException("The selected window closed.");
+                ready.TrySetException(error);
+                if (streaming is not null)
+                    streamFailed.TrySetException(error);
+            }
 
             pool.FrameArrived += OnFrame;
             item.Closed += OnClosed;
@@ -110,6 +136,8 @@ internal static class WindowCapture
                 var bitmap = await ready.Task.WaitAsync(TimeSpan.FromSeconds(4), token);
                 if (!target.TryGetBounds(out var latest) || latest != bounds)
                     throw new InvalidOperationException("The selected window changed during capture. Try again.");
+                if (streaming is not null)
+                    await streamFailed.Task.WaitAsync(token);
                 return new(bounds, bitmap);
             }
             catch (TimeoutException)

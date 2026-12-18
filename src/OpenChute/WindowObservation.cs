@@ -6,11 +6,15 @@ namespace OpenChute;
 internal sealed record WindowObservation(CapturedWindow? Frame, IReadOnlyList<ControlSnapshot> Controls)
 {
     internal static async Task<WindowObservation> ReadAsync(
-        DesktopWindow target, PixelBounds bounds, bool captureImage, CancellationToken token)
+        DesktopWindow target, PixelBounds bounds, bool captureImage, CancellationToken token,
+        CapturedWindow? recent = null)
     {
         Task<IReadOnlyList<ControlSnapshot>> controls = ReadControlsAsync(target, bounds, captureImage, token);
         if (!captureImage)
             return new(null, await controls);
+
+        if (recent is not null && recent.Bounds == bounds)
+            return new(recent, await controls);
 
         Task<CapturedWindow> frame = WindowCapture.GetFrameAsync(target, token);
         await Task.WhenAll(frame, controls);

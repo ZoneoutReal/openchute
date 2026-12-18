@@ -1,6 +1,6 @@
 # OpenChute
 
-OpenChute is an independent, open-source Windows assistant for the window you choose. Ask a question in text or by voice, get a highlight on that window, or review and approve one button click or text edit.
+OpenChute is an independent, open-source Windows assistant. Ask questions by voice or text, get guidance directly on the work surface, and carry out multi-step desktop tasks within windows you authorize.
 
 ## Download for Windows
 
@@ -17,12 +17,12 @@ Get-FileHash .\OpenChute-0.1.0-win-x64.zip -Algorithm SHA256
 
 The current source build opens as a small icon and status at the top of the screen. The published 0.1.0 preview uses the earlier Guide and Act interface. [Preview guide](https://github.com/ZoneoutReal/openchute/blob/v0.1.0/README.md)
 
-1. Right-click the icon and choose **Settings** to connect a model. Voice activation uses a saved OpenAI API key.
-2. Focus the app you want help with and press **Ctrl + Alt + Space**. Grant the first-use permissions, then speak when the icon says **Listening**. OpenChute submits the request after a pause and returns to listening after a successful answer.
+1. Right-click the icon and choose **Settings** to connect a model. Choose Continue with ChatGPT to use an eligible ChatGPT plan, or connect an OpenAI API key.
+2. Focus the app you want help with and press **Ctrl + Alt + Space**. Grant the first-use permissions, then speak when the icon says **Listening**. OpenChute submits the request after a pause and returns to listening after a successful answer. Conversational replies appear progressively on the working surface and can be scrolled or dismissed.
 3. Press **Ctrl + Alt + T** to type a request instead. Press Enter to submit and Shift + Enter for a new line.
-4. If the icon says **Review**, click it to see the proposed click or text edit. Choose **Apply once** to authorize the action.
+4. Routine navigation and local draft edits can run automatically. If the icon says **Review**, click it to inspect the proposed action. Choose **Apply once** to authorize that step.
 
-While a session is running, click the icon, press **Ctrl + Alt + Space**, or press Escape twice to stop. A click or edit Windows already received may finish. Right-click the icon for the last response, settings, and quit.
+Interrupt with your voice or by taking control of the desktop. While a session is running, click the icon, press **Ctrl + Alt + Space**, or press Escape twice to stop. A click or edit Windows already received may finish. Right-click the icon for the last response, settings, and quit.
 
 ## Connect a model
 
@@ -32,7 +32,9 @@ While a session is running, click the icon, press **Ctrl + Alt + Space**, or pre
 | ChatGPT plan | Choose **Continue with ChatGPT** and review the permissions in your browser. Select **ChatGPT plan** and an eligible model in OpenChute. ChatGPT plan usage is subject to account, workspace, and model availability. |
 | Offline demo | Built-in mode for basic commands using Windows accessibility information. |
 
-OpenChute uses local speech activity detection to submit a short recording automatically at the end of an utterance. Transcription uses the saved OpenAI API key. Settings allows a separate model connection for the response. Windows voice typing (**Windows + H**) also works in optional text entry.
+ChatGPT plan sign-in supports text and images. Voice in this mode is transcribed locally with Whisper; first use downloads a verified 142 MB English speech model after consent. Install the current [Microsoft Visual C++ Redistributable](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist/) if Windows does not already have it. The download is also available in Settings. An API-key connection supports streaming microphone audio and window images through the Realtime API. Standard utterance transcription is also available in Settings. Windows voice typing (**Windows + H**) works in optional text entry. [ChatGPT plan API scope](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)
+
+Settings controls automatic actions, multi-app access, speech mode, task speed, model effort, shortcut selection, indicator position, custom instructions, and optional local conversation memory.
 
 See [privacy and data handling](docs/privacy.md) and the [QA report](docs/qa.md) for scope and verification. See the [session overlay design](docs/session-ux.md) for the current source build.
 

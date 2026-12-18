@@ -16,6 +16,8 @@ internal static class WindowAutomation
         "CredentialUIBroker", "Taskmgr", "mmc"
     };
 
+    internal static bool IsRestricted(DesktopWindow target) => RestrictedProcesses.Contains(target.ProcessName);
+
     internal static IReadOnlyList<ControlSnapshot> Read(DesktopWindow target, PixelBounds bounds, CancellationToken token)
     {
         var candidates = new List<ControlSnapshot>();

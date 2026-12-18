@@ -1,0 +1,471 @@
+using System.Windows;
+using System.Windows.Media.Imaging;
+using OpenChute.Core;
+
+namespace OpenChute;
+
+public partial class MainWindow
+{
+    private const int MaximumSteps = 32;
+
+    private bool EnsureSessionConsent(DesktopWindow target, bool voice)
+    {
+        bool connected = SelectedConnection != Connection.Demo;
+        bool multiple = connected && Preferences.MultipleApps;
+        bool shareWindow = connected && (multiple
+            ? !session.DesktopAuthorized || !session.Permits(target)
+            : sharing != (target, SelectedConnection));
+        bool shareVoice = voice && !microphonePermission;
+        if (!shareWindow && !shareVoice)
+            return true;
+
+        SetPhase("Permission");
+        string destination = SelectedConnection == Connection.ChatGpt ? "your ChatGPT plan" : "your OpenAI API account";
+        var description = new List<string>();
+        if (shareVoice)
+            description.Add(SelectedConnection != Connection.ApiKey
+                ? "While listening, speech is transcribed on this computer. First use downloads a 142 MB speech model; your recordings stay local."
+                : Preferences.RealtimeVoice
+                    ? "While listening, microphone audio streams to OpenAI using your saved API key."
+                    : "While listening, a completed spoken request is sent for transcription using your saved API key.");
+        if (shareWindow)
+        {
+            description.Add(multiple
+                ? $"OpenChute may switch among currently open apps and send the active authorized app's image and visible control labels to {destination}. Newly opened apps require review."
+                : $"OpenChute may share images and controls from “{target.Title}” with {destination}.");
+            if (Preferences.AutomaticActions)
+                description.Add("Routine navigation and local draft edits may run automatically. Other actions require review.");
+        }
+        description.Add("Click the icon or use the session shortcut to stop.");
+
+        if (!RequestPermission(string.Join("\n\n", description), voice ? "Start voice session" : "Share desktop session"))
+            return false;
+
+        if (shareVoice)
+            microphonePermission = true;
+        if (shareWindow)
+        {
+            if (multiple)
+                session.BeginDesktopScope(DesktopWindow.Enumerate());
+            sharing = (target, SelectedConnection);
+        }
+        return true;
+    }
+
+    private async Task AskAsync(bool fromVoice = false, string? spoken = null)
+    {
+        if (workingOnAccount)
+        {
+            Notice("Finish connecting your account or choose Stop.");
+            return;
+        }
+
+        string prompt = spoken ?? PromptBox.Text;
+        if (string.IsNullOrWhiteSpace(prompt) || prompt.Length > 4000)
+        {
+            Notice("Say or type a request of up to 4,000 characters.");
+            return;
+        }
+
+        if (TargetPicker.SelectedItem is not DesktopWindow target)
+        {
+            Notice("Choose a window in Settings first.");
+            return;
+        }
+
+        var connection = SelectedConnection;
+        if ((connection == Connection.ApiKey && settings.Key is null) ||
+            (connection == Connection.ChatGpt && settings.Session is not { CanUsePlan: true }))
+        {
+            CancelTurn();
+            SetPhase("Setup");
+            Notice("Connect a model in Settings.");
+            return;
+        }
+
+        bool preserveVoice = voiceSession && (fromVoice || HasContinuousVoice);
+        var operation = StartOperation(240, preserveVoice);
+        ShowPanel(Panel.None);
+        monitoredTarget = target;
+        SetPhase("Thinking");
+        bool completed = false;
+        try
+        {
+            if (!EnsureSessionConsent(target, voice: false))
+            {
+                Notice("Window sharing was declined.");
+                SetPhase("Paused");
+                return;
+            }
+
+            bool workflow = connection != Connection.Demo;
+            IAssistant assistant = connection switch
+            {
+                Connection.Demo => new OfflineAssistant(),
+                Connection.ApiKey => new OpenAiAssistant(http, settings.Key!, ApiModelInput.Text.Trim()),
+                _ => await ChatGptAssistantAsync(operation.Token)
+            };
+
+            if (PromptBox.Text == prompt)
+                PromptBox.Clear();
+
+            if (workflow)
+                takeover.Start();
+            var steps = new List<StepResult>();
+            PriorWindowObservation? priorWindow = null;
+            for (int index = 0; index < MaximumSteps; index++)
+            {
+                operation.Token.ThrowIfCancellationRequested();
+                target = (TargetPicker.SelectedItem as DesktopWindow) ?? target;
+                if (!target.TryGetBounds(out var bounds) || !Native.IsExpectedForeground(target))
+                    throw new InvalidOperationException("Focus an authorized window and try again.");
+                monitoredTarget = target;
+                monitoredBounds = bounds;
+                string title = Native.Title(target.Handle);
+                SetPhase("Thinking");
+
+                var observation = await WindowObservation.ReadAsync(target, bounds, workflow, operation.Token,
+                    LatestFrame(target, bounds));
+                if (!Gate.IsCurrent(operation.Turn) || !SameWindow(target, bounds, title))
+                    return;
+
+                var choices = session.DesktopAuthorized ? session.Choices()
+                    : new Dictionary<string, DesktopWindow>();
+                string? image = observation.Frame?.Encode();
+                var controls = observation.Controls.Select(item => item.Control).ToArray();
+                var turn = new TurnRequest(prompt, AssistantMode.Assist, image,
+                    controls, session.PreviousTurn,
+                    workflow, steps.ToArray(), choices.Select(pair => new WindowChoice(pair.Key, pair.Value.Title, pair.Value.ProcessName)).ToArray(),
+                    session.DesktopAuthorized ? DesktopApps.Choices() : [], CombinedHistory(target),
+                    Preferences.CustomInstructions, title, Preferences.ReasoningEffort, priorWindow);
+
+                Status("Observing the current window.");
+                void OnAnswerText(string text)
+                {
+                    if (!Gate.IsCurrent(operation.Turn) || !SameWindow(target, bounds, title))
+                        return;
+                    conversation.UpdateReply(text, streaming: true);
+                    SetPhase("Replying");
+                    CheckTarget();
+                }
+
+                Proposal proposal = (assistant is OpenAiAssistant cloud
+                    ? await cloud.ProposeAsync(turn, operation.Token, OnAnswerText)
+                    : await assistant.ProposeAsync(turn, operation.Token)).Validate(turn);
+                if (!Gate.IsCurrent(operation.Turn) || !SameWindow(target, bounds, title))
+                    return;
+
+                if (observation.Frame is { } frame)
+                {
+                    SnapshotImage.Source = frame.Image;
+                    SnapshotPanel.Visibility = Visibility.Visible;
+                }
+
+                var control = observation.Controls.SingleOrDefault(item => item.Control.Id == proposal.ControlId);
+                Present(proposal, control);
+                if (!proposal.IsAction)
+                {
+                    if (proposal.ContinueWorkflow == true && (proposal.Kind is "annotate" or "clear_annotations"))
+                    {
+                        steps.Add(new(index + 1, proposal.Kind, title, "Displayed on the work surface."));
+                        continue;
+                    }
+
+                    RememberExchange(target, prompt, proposal.Message);
+                    SetPhase("Done");
+                    completed = true;
+                    break;
+                }
+
+                string label = control?.Control.Name
+                    ?? (proposal.Rectangle is { } rectangle ? DesktopInput.LabelAt(target, bounds, rectangle) : "");
+                if (WindowAutomation.IsRestricted(target))
+                    throw new InvalidOperationException("This window is available for guidance only.");
+
+                var approval = ActionApproval.Classify(proposal, label, workflow && Preferences.AutomaticActions);
+                if (approval == ApprovalRequirement.Blocked)
+                    throw new InvalidOperationException("The selected control contains sensitive credentials.");
+
+                string stepTarget = DescribeStep(proposal, label, choices, title);
+                var recentSwitches = steps.TakeLast(4).Where(step => step.Action == "switch_window").ToArray();
+                if (proposal.Kind == "switch_window" && recentSwitches.Length == 4 &&
+                    recentSwitches.Select(step => step.Target).Distinct().Count() <= 2 &&
+                    recentSwitches.Any(step => step.Target == stepTarget))
+                    throw new InvalidOperationException("I’m getting stuck between windows. Tell me which app to work in next.");
+                if (approval == ApprovalRequirement.Review)
+                {
+                    takeover.Stop();
+                    bool approved = await ReviewStepAsync(operation, proposal, stepTarget);
+                    if (!approved || !Gate.IsCurrent(operation.Turn))
+                        return;
+                }
+
+                if (!SameWindow(target, bounds, title))
+                    throw new InvalidOperationException("The target changed while waiting for approval.");
+
+                SetPhase("Working");
+                Status(proposal.Message);
+                highlight.HideMark();
+                drawings.Hide();
+                RestoreTargetFocus();
+                if (!takeover.Start())
+                    throw new InvalidOperationException("Windows could not monitor input takeover.");
+                bool Claim() => !operation.Token.IsCancellationRequested && Gate.TryDispatch(operation.Turn, index);
+
+                var task = DispatchStepAsync(target, bounds, title, observation, control, proposal, choices, Claim, operation.Token);
+                dispatch = task;
+                bool applied;
+                try { applied = await task.WaitAsync(operation.Token); }
+                finally { if (!Gate.IsCurrent(operation.Turn)) takeover.Stop(); }
+
+                if (!Gate.IsCurrent(operation.Turn))
+                    return;
+                if (!applied)
+                    throw new InvalidOperationException("Windows could not verify the requested action. Check the app before retrying.");
+
+                if (proposal.Kind is "switch_window" or "launch_app")
+                    priorWindow = new(title, controls, image);
+                steps.Add(new(index + 1, proposal.Kind, stepTarget, "Windows confirmed action dispatch. Observe the result before the next step.", proposal.Message));
+                if (!workflow || proposal.ContinueWorkflow != true)
+                {
+                    Status("Action applied.");
+                    SetPhase("Done");
+                    RememberExchange(target, prompt, string.Join("\n", steps.Select(step => $"{step.Action}: {step.Target}")));
+                    completed = true;
+                    ClearReview();
+                    break;
+                }
+
+                await Task.Delay(Preferences.StepDelay, operation.Token);
+            }
+
+            if (!completed && Gate.IsCurrent(operation.Turn))
+            {
+                CancelTurn();
+                Notice("The task reached its step limit. Check the progress and continue with a fresh request.");
+                SetPhase("Paused");
+            }
+        }
+        catch (OperationCanceledException) when (!Gate.IsCurrent(operation.Turn)) { }
+        catch (Exception error)
+        {
+            ReportError(error, operation);
+        }
+        finally
+        {
+            if (Gate.IsCurrent(operation.Turn) && review is not null)
+                ClearReview();
+            FinishOperation(operation);
+        }
+
+        if (completed && voiceSession && Gate.IsCurrent(operation.Turn))
+        {
+            if (HasContinuousVoice)
+            {
+                SetLiveMute(false);
+                SetPhase("Listening");
+            }
+            else
+                await StartVoiceCaptureAsync();
+        }
+    }
+
+    private static bool SameWindow(DesktopWindow target, PixelBounds bounds, string title) =>
+        target.TryGetBounds(out var now) && now == bounds && Native.Title(target.Handle) == title && Native.IsExpectedForeground(target);
+
+    private void Present(Proposal proposal, ControlSnapshot? control)
+    {
+        highlightBounds = control?.Control.Bounds ?? proposal.Rectangle;
+        highlightLabel = proposal.Kind == "point" ? Brief(proposal.Message) : null;
+        replyNote = null;
+        if (proposal.Kind == "answer")
+            conversation.UpdateReply(proposal.Message, streaming: false);
+        if (proposal.Kind == "clear_annotations")
+            drawings.Clear();
+        else if (proposal.Annotations is { Count: > 0 } annotations)
+            drawings.Set(annotations);
+        Status(proposal.Message);
+        AnswerTools.Visibility = !proposal.IsAction ? Visibility.Visible : Visibility.Collapsed;
+        CheckTarget();
+    }
+
+    private static string DescribeStep(Proposal proposal, string label, IReadOnlyDictionary<string, DesktopWindow> choices,
+        string title)
+    {
+        string detail = proposal.Kind switch
+        {
+            "switch_window" when proposal.WindowId is { } id && choices.TryGetValue(id, out var window) => "Switch to " + window.Title,
+            "launch_app" => "Open " + proposal.AppId,
+            "keypress" => "Press " + proposal.Text,
+            "type_text" => "Type into the focused field",
+            "scroll" => $"Scroll {proposal.Scroll} steps",
+            _ => label.Length > 0 ? label : proposal.Kind
+        };
+        return title + " · " + detail;
+    }
+
+    private async Task<bool> ReviewStepAsync(Operation operation, Proposal proposal, string target)
+    {
+        var decision = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        review = new(operation.Turn, decision);
+        ReviewTarget.Text = target;
+        ReviewValue.Text = proposal.Kind is "set_text" or "type_text"
+            ? "Apply the exact text below." : proposal.Message;
+        ReplacementPreview.Text = proposal.Kind is "set_text" or "type_text" ? proposal.Text ?? "" : "";
+        ReplacementPreview.Visibility = ReplacementPreview.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        ReviewPanel.Visibility = Visibility.Visible;
+        highlightLabel = "Click OpenChute to review this action.";
+        SetPhase("Review");
+        CheckTarget();
+        try { return await decision.Task.WaitAsync(operation.Token); }
+        finally
+        {
+            if (review?.Decision == decision)
+                ClearReview(clearDrawings: false);
+        }
+    }
+
+    private void Approve_Click(object sender, RoutedEventArgs args)
+    {
+        if (review is not { } pending || !Gate.IsCurrent(pending.Turn))
+            return;
+        ShowPanel(Panel.None);
+        pending.Decision.TrySetResult(true);
+    }
+
+    private async Task<bool> DispatchStepAsync(DesktopWindow target, PixelBounds bounds, string title,
+        WindowObservation observation, ControlSnapshot? control, Proposal proposal, IReadOnlyDictionary<string, DesktopWindow> choices,
+        Func<bool> claim, CancellationToken token)
+    {
+        if (proposal.Kind is "invoke" or "set_text")
+        {
+            return control is not null && await Task.Run(() => WindowAutomation.Dispatch(target, bounds, title,
+                control, proposal, claim, token), token);
+        }
+
+        if (proposal.Kind == "wait")
+        {
+            if (!claim())
+                return false;
+            await Task.Delay(500, token);
+            return true;
+        }
+
+        if (proposal.Kind is "switch_window" or "launch_app")
+        {
+            if (!session.DesktopAuthorized || !claim())
+                return false;
+            switchingApp = true;
+            try
+            {
+                DesktopWindow? next = proposal.Kind == "switch_window"
+                    ? choices.GetValueOrDefault(proposal.WindowId!)
+                    : await DesktopApps.LaunchAsync(proposal.AppId!, token);
+                if (next is null || !next.TryGetBounds(out _) || WindowAutomation.IsRestricted(next))
+                    return false;
+                session.AddWindow(next);
+                if (!Native.SetForegroundWindow(next.Handle) && Native.GetForegroundWindow() != next.Handle)
+                    return false;
+                for (int i = 0; i < 10 && Native.GetForegroundWindow() != next.Handle; i++)
+                    await Task.Delay(60, token);
+                if (Native.GetForegroundWindow() != next.Handle)
+                    return false;
+                AdoptWindow(next);
+                return true;
+            }
+            finally { switchingApp = false; }
+        }
+
+        if (observation.Frame is not { } oldFrame)
+            return false;
+
+        // Coordinates must still refer to the same visible image region.
+        if (proposal.Rectangle is { } rectangle)
+        {
+            var fresh = await WindowCapture.GetFrameAsync(target, token);
+            if (!RegionMatches(oldFrame.Image, fresh.Image, rectangle))
+                return false;
+        }
+        return await DesktopInput.DispatchAsync(target, bounds, title, proposal, Preferences.StepDelay, claim, token, control);
+    }
+
+    private static bool RegionMatches(BitmapSource before, BitmapSource after, FrameRectangle region)
+    {
+        if (before.PixelWidth != after.PixelWidth || before.PixelHeight != after.PixelHeight)
+            return false;
+        int x = before.PixelWidth * region.X / 1000, y = before.PixelHeight * region.Y / 1000;
+        int w = Math.Max(1, before.PixelWidth * region.Width / 1000);
+        int h = Math.Max(1, before.PixelHeight * region.Height / 1000);
+        w = Math.Min(w, before.PixelWidth - x); h = Math.Min(h, before.PixelHeight - y);
+        if (w <= 0 || h <= 0)
+            return false;
+        int stride = w * 4;
+        byte[] old = new byte[stride * h], current = new byte[stride * h];
+        var rectangle = new Int32Rect(x, y, w, h);
+        before.CopyPixels(rectangle, old, stride, 0);
+        after.CopyPixels(rectangle, current, stride, 0);
+        int changed = 0;
+        for (int i = 0; i < old.Length; i += 4)
+            if (Math.Abs(old[i] - current[i]) + Math.Abs(old[i+1] - current[i+1]) + Math.Abs(old[i+2] - current[i+2]) > 45)
+                changed++;
+        return changed <= w * h * .08;
+    }
+
+    private void AdoptWindow(DesktopWindow window)
+    {
+        refreshingWindows = true;
+        try
+        {
+            var windows = DesktopWindow.Enumerate();
+            TargetPicker.ItemsSource = windows;
+            TargetPicker.SelectedItem = windows.FirstOrDefault(item => item.Handle == window.Handle) ?? window;
+        }
+        finally { refreshingWindows = false; }
+        session.Select(window, preserveConversation: true);
+        monitoredTarget = window;
+        monitoredBounds = window.TryGetBounds(out var bounds) ? bounds : null;
+        sharing = (window, SelectedConnection);
+        lastExternalForeground = window.Handle;
+        PositionIndicator();
+        RefreshLiveFrames(window);
+    }
+
+    private IReadOnlyList<ConversationTurn> CombinedHistory(DesktopWindow target)
+    {
+        var remembered = Preferences.RememberConversations
+            ? (settings.Memories ?? []).Where(item => item.App == target.ProcessName)
+                .Select(item => new ConversationTurn(item.Request, item.Result))
+            : [];
+        return remembered.Concat(session.History).TakeLast(12).ToArray();
+    }
+
+    private void RememberExchange(DesktopWindow target, string request, string result)
+    {
+        session.Remember(request, result);
+        if (!Preferences.RememberConversations)
+            return;
+        var memories = (settings.Memories ?? []).Append(new RememberedExchange(target.ProcessName,
+            request[..Math.Min(2000, request.Length)], result[..Math.Min(2000, result.Length)])).TakeLast(30).ToArray();
+        SaveSettings(settings with { Memories = memories });
+    }
+
+    private void InterruptForUser()
+    {
+        if (work is null || requestingPermission || review is not null)
+            return;
+
+        bool keepListening = HasContinuousVoice && voiceSession;
+        CancelTurn(preserveVoice: keepListening);
+        SetPhase(keepListening ? "Listening" : "Paused");
+        Status("You took control. Give another instruction when ready.");
+    }
+
+    private void ClearDrawings_Click(object sender, RoutedEventArgs args)
+    {
+        drawings.Clear();
+        conversation.Clear();
+        highlightBounds = null;
+        replyNote = null;
+        highlight.HideMark();
+    }
+}

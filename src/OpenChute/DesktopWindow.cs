@@ -124,7 +124,7 @@ internal static class Native
         return foreground == target.Handle || pid == Environment.ProcessId;
     }
 
-    internal static void PositionOverlay(nint overlay, nint near)
+    internal static void PositionOverlay(nint overlay, nint near, string position = "Center")
     {
         const uint nearestMonitor = 2;
         const uint keepSizeOrderAndFocus = 0x0001 | 0x0004 | 0x0010;
@@ -134,8 +134,23 @@ internal static class Native
             return;
 
         int gutter = (int)Math.Max(12, GetDpiForWindow(overlay) * 20 / 96);
-        SetWindowPos(overlay, 0, Math.Max(info.Work.Left, info.Work.Left + (info.Work.Width - bounds.Width) / 2),
+        int x = position switch
+        {
+            "Left" => info.Work.Left + gutter,
+            "Right" => info.Work.Right - bounds.Width - gutter,
+            _ => info.Work.Left + (info.Work.Width - bounds.Width) / 2
+        };
+        SetWindowPos(overlay, 0, Math.Max(info.Work.Left, x),
             info.Work.Top + gutter, 0, 0, keepSizeOrderAndFocus);
+    }
+
+    internal static string ClosestAnchor(nint overlay)
+    {
+        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+        if (!GetMonitorInfo(MonitorFromWindow(overlay, 2), ref info) || !GetWindowRect(overlay, out var rect))
+            return "Center";
+        double fraction = (rect.Left + rect.Width / 2.0 - info.Work.Left) / Math.Max(1, info.Work.Width);
+        return fraction < .33 ? "Left" : fraction > .67 ? "Right" : "Center";
     }
 
     [StructLayout(LayoutKind.Sequential)]

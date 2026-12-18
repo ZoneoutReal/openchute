@@ -38,6 +38,44 @@ public sealed class OpenAiTests
         Assert.Equal("Ready", result.Message);
     }
 
+    [Fact]
+    public async Task ChatGptPlanUsesSupportedResponsesRequestFields()
+    {
+        using var client = new HttpClient(new Transport(async (request, token) =>
+        {
+            using var payload = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(token));
+            Assert.False(payload.RootElement.TryGetProperty("max_output_tokens", out _));
+            Assert.False(payload.RootElement.GetProperty("store").GetBoolean());
+            Assert.True(payload.RootElement.GetProperty("stream").GetBoolean());
+            return StreamResponse(CompletedFrame(FinalText));
+        }));
+
+        var assistant = new OpenAiAssistant(client, "synthetic-plan-token", "gpt-6.2-sol", chatGptPlan: true);
+        var proposal = await assistant.ProposeAsync(new("Read", AssistantMode.Assist,
+            "data:image/jpeg;base64,AAAA", [], Workflow: true), CancellationToken.None);
+        Assert.Equal("Ready", proposal.Message);
+    }
+
+    [Fact]
+    public async Task CarriesOneAuthorizedPriorWindowObservationAcrossApps()
+    {
+        using var client = new HttpClient(new Transport(async (request, token) =>
+        {
+            using var payload = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(token));
+            var content = payload.RootElement.GetProperty("input")[0].GetProperty("content");
+            Assert.Equal(3, content.GetArrayLength());
+            Assert.Equal("data:image/jpeg;base64,AAAA", content[1].GetProperty("image_url").GetString());
+            Assert.Equal("data:image/jpeg;base64,BBBB", content[2].GetProperty("image_url").GetString());
+            using var context = JsonDocument.Parse(content[0].GetProperty("text").GetString()!);
+            Assert.Equal("Queue dashboard", context.RootElement.GetProperty("previous_window").GetProperty("title").GetString());
+            Assert.Equal(0, context.RootElement.GetProperty("controls").GetArrayLength());
+            return StreamResponse(CompletedFrame(FinalText));
+        }));
+        var assistant = new OpenAiAssistant(client, "synthetic-token", "gpt-6.2-sol", chatGptPlan: true);
+        await assistant.ProposeAsync(new("Draft the handoff", AssistantMode.Assist, "data:image/jpeg;base64,AAAA", [],
+            Workflow: true, PriorWindow: new("Queue dashboard", [], "data:image/jpeg;base64,BBBB")), CancellationToken.None);
+    }
+
     [Theory]
     [InlineData("response.failed")]
     [InlineData("response.incomplete")]

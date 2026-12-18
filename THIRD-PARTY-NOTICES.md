@@ -38,3 +38,5 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+OpenChute's optional local speech recognition uses [Whisper.net](https://github.com/sandrohanea/whisper.net) and its [whisper.cpp](https://github.com/ggml-org/whisper.cpp) runtime, both under the MIT license. The Base English Whisper model is downloaded after voice consent and verified against its published content digest. [OpenAI Whisper license](https://github.com/openai/whisper/blob/main/LICENSE).

@@ -214,7 +214,7 @@ public partial class MainWindow
 
         var model = ChatGptModels.SelectedItem as AvailableModel ??
             throw new ProviderException("This ChatGPT account has no available models.");
-        return new OpenAiAssistant(http, session.AccessToken, model.Slug);
+        return new OpenAiAssistant(http, session.AccessToken, model.Slug, chatGptPlan: true);
     }
 
     private async Task<ChatGptSession> RefreshChatGptAsync(ChatGptSession session)
@@ -248,17 +248,18 @@ public partial class MainWindow
         CancelTurn();
         SelectActiveWindow();
         ShowPanel(Panel.None);
-        if (settings.Key is null)
-        {
-            SetPhase("Setup");
-            Notice("Voice requires an OpenAI API key. Right-click the icon to open Settings or type a request.");
-            return;
-        }
 
         if (TargetPicker.SelectedItem is not DesktopWindow target || !target.TryGetBounds(out _))
         {
             SetPhase("Choose app");
             Status("Open the app you want to use, then press Ctrl + Alt + Space.");
+            return;
+        }
+
+        if (SelectedConnection == Connection.ApiKey && settings.Key is null)
+        {
+            SetPhase("Setup");
+            Notice("Save an API key or choose ChatGPT sign-in in Settings.");
             return;
         }
 
@@ -269,30 +270,21 @@ public partial class MainWindow
             return;
         }
 
-        bool shareWindow = SelectedConnection != Connection.Demo && sharing != (target, SelectedConnection);
-        if (!microphonePermission || shareWindow)
+        if (!EnsureSessionConsent(target, voice: true))
         {
-            SetPhase("Permission");
-            string destination = SelectedConnection == Connection.ChatGpt ? "your ChatGPT plan" : "your OpenAI API account";
-            string message = "Allow OpenChute to listen while the icon says Listening? Spoken requests are sent for transcription after a pause using your saved API key.";
-            if (shareWindow)
-                message += $" Each request also shares an image and control labels from “{target.Title}” with {destination}.";
-            message += " Click the icon or use the shortcut to stop.";
-            if (!RequestPermission(message, "Start voice session"))
-            {
-                SetPhase("Paused");
-                Status("Voice session declined.");
-                return;
-            }
-
-            microphonePermission = true;
-            if (shareWindow)
-                sharing = (target, SelectedConnection);
+            SetPhase("Paused");
+            Status("Voice session declined.");
+            return;
         }
 
         voiceSession = true;
         escapeShortcut.Start();
-        await StartVoiceCaptureAsync();
+        if (SelectedConnection == Connection.ApiKey && settings.Key is not null && Preferences.RealtimeVoice)
+            await StartLiveSessionAsync(target);
+        else if (SelectedConnection == Connection.ApiKey && settings.Key is not null)
+            await StartVoiceCaptureAsync();
+        else
+            await StartLocalVoiceAsync(target);
     }
 
     private async Task StartVoiceCaptureAsync()

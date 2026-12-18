@@ -9,13 +9,15 @@
   <StackPanel HorizontalAlignment="Center">
     <Button x:Name="IndicatorButton" AutomationProperties.Name="OpenChute activity"
             AutomationProperties.HelpText="Click to start or stop voice. Right-click for typing, settings and review."
-            Content="{Binding Text, ElementName=SessionState}" Click="Indicator_Click" Padding="0" Margin="0,0,0,4" HorizontalAlignment="Center"
+            Content="{Binding Text, ElementName=SessionState}" Click="Indicator_Click" PreviewMouseLeftButtonDown="IndicatorPointerDown" PreviewMouseMove="IndicatorPointerMove" Padding="0" Margin="0,0,0,4" HorizontalAlignment="Center"
             Cursor="Hand" Background="Transparent" BorderThickness="0">
       <Button.ContextMenu>
         <ContextMenu Opened="IndicatorMenu_Opened">
-          <MenuItem Header="Type a request" InputGestureText="Ctrl+Alt+T" Click="OpenText_Click" />
+          <MenuItem x:Name="TypeMenu" Header="Type a request" InputGestureText="Ctrl+Alt+T" Click="OpenText_Click" />
+          <MenuItem x:Name="MuteMenu" Header="Mute microphone" Click="ToggleMute_Click" />
           <MenuItem x:Name="PendingReviewMenu" Header="Review action" Click="OpenReview_Click" />
           <MenuItem x:Name="LastResponseMenu" Header="Last response" Click="OpenResponse_Click" />
+          <MenuItem Header="Clear screen annotations" Click="ClearDrawings_Click" />
           <Separator />
           <MenuItem Header="Settings" Click="ToggleSettings_Click" />
           <MenuItem Header="Stop" InputGestureText="Esc twice" Click="Stop_Click" />
@@ -151,6 +153,38 @@
             <ComboBox x:Name="ChatGptModels" DisplayMemberPath="DisplayName"
                       AutomationProperties.Name="ChatGPT model" SelectionChanged="ContextChanged" />
             <TextBlock x:Name="AccountStatus" TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,5,0,0" />
+            <Separator Margin="0,12,0,8"/>
+            <TextBlock Text="Desktop experience" Style="{StaticResource FieldLabel}"/>
+            <CheckBox x:Name="AutoActionsSetting" Content="Automatically perform routine actions" Margin="0,2,0,5"/>
+            <CheckBox x:Name="MultipleAppsSetting" Content="Work across authorized open apps" Margin="0,0,0,5"/>
+            <CheckBox x:Name="RealtimeSetting" Content="Realtime voice and screen feed (API key)" Margin="0,0,0,5"/>
+            <Button Content="Local voice runtime download" Click="VoiceRuntime_Click" HorizontalAlignment="Left" Margin="0,0,0,5"/>
+            <CheckBox x:Name="MemorySetting" Content="Remember previous requests on this device" Margin="0,0,0,8"/>
+            <Button Content="Reset conversation memory" Click="ResetMemory_Click" HorizontalAlignment="Left" Margin="0,0,0,10"/>
+            <TextBlock Text="Custom instructions" Style="{StaticResource FieldLabel}" />
+            <TextBox x:Name="InstructionsSetting" AcceptsReturn="True" TextWrapping="Wrap" MaxLength="4000"
+                     VerticalScrollBarVisibility="Auto" MinHeight="70" MaxHeight="120" Margin="0,0,0,10"/>
+            <TextBlock Text="Mouse action speed" Style="{StaticResource FieldLabel}"/>
+            <ComboBox x:Name="ActionSpeedSetting" Margin="0,0,0,8">
+              <ComboBoxItem Content="Deliberate"/><ComboBoxItem Content="Balanced"/><ComboBoxItem Content="Fast"/>
+            </ComboBox>
+            <TextBlock Text="Model reasoning" Style="{StaticResource FieldLabel}"/>
+            <ComboBox x:Name="ModelSpeedSetting" Margin="0,0,0,8">
+              <ComboBoxItem Content="Fast"/><ComboBoxItem Content="Thorough"/>
+            </ComboBox>
+            <TextBlock Text="Indicator position" Style="{StaticResource FieldLabel}"/>
+            <ComboBox x:Name="PositionSetting" Margin="0,0,0,8">
+              <ComboBoxItem Content="Center"/><ComboBoxItem Content="Left"/><ComboBoxItem Content="Right"/>
+            </ComboBox>
+            <TextBlock Text="Voice shortcut" Style="{StaticResource FieldLabel}"/>
+            <ComboBox x:Name="VoiceShortcutSetting" Margin="0,0,0,8">
+              <ComboBoxItem Content="Ctrl+Alt+Space"/><ComboBoxItem Content="Ctrl+Shift+Space"/>
+            </ComboBox>
+            <TextBlock Text="Typing shortcut" Style="{StaticResource FieldLabel}"/>
+            <ComboBox x:Name="TextShortcutSetting" Margin="0,0,0,8">
+              <ComboBoxItem Content="Ctrl+Alt+T"/><ComboBoxItem Content="Ctrl+Shift+T"/>
+            </ComboBox>
+            <Button Content="Save preferences" Click="SavePreferences_Click" Style="{StaticResource SendButton}" HorizontalAlignment="Left"/>
             <TextBlock Text="{Binding Text, ElementName=StatusText}" TextWrapping="Wrap" Margin="0,8,0,0" />
           </StackPanel>
         </StackPanel>
