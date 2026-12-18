@@ -12,7 +12,7 @@ Setup creates a Start Menu shortcut and registers OpenChute in Installed Apps. A
 To verify a ZIP in PowerShell, compare the output with the value in its matching `.sha256` file.
 
 ```powershell
-Get-FileHash .\OpenChute-0.2.1-win-x64.zip -Algorithm SHA256
+Get-FileHash .\OpenChute-*-win-x64.zip -Algorithm SHA256
 ```
 
 ## Try OpenChute
