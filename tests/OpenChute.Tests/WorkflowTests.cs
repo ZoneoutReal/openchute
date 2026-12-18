@@ -61,6 +61,20 @@ public sealed class WorkflowTests
     }
 
     [Fact]
+    public void TypingRegionCanVerifyFocusWithoutBecomingAPointerAction()
+    {
+        var rect = new FrameRectangle(10, 20, 300, 400);
+        var type = new Proposal("type_text", "Append a decision", null, "Decision", rect, true);
+        Assert.Equal(rect, type.Validate(Request).Rectangle);
+        Assert.Null((type with { Rectangle = new(0, 0, 0, 0) }).Validate(Request).Rectangle);
+        Assert.Throws<InvalidDataException>(() => (type with { Rectangle = new(0, 0, 1001, 10) }).Validate(Request));
+        var invalidSetText = new Proposal("set_text", "Append", null, "Decision", rect, true);
+        var error = Assert.Throws<InvalidDataException>(() => invalidSetText.Validate(Request));
+        Assert.Contains("CanSetText=true", error.Message);
+        Assert.Contains("type_text", ProposalRetry.For(error, 0)!.Feedback);
+    }
+
+    [Fact]
     public void AnnotationCoordinatesAndCountAreBounded()
     {
         var shape = new ScreenAnnotation("arrow", new(20, 30, 40, 50), new(200, 300), "Gate", "orange");

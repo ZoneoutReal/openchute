@@ -57,6 +57,10 @@ public sealed record Proposal(
     public Proposal Validate(TurnRequest turn)
     {
         var control = turn.Controls.SingleOrDefault(item => item.Id == ControlId);
+        // Some model responses represent an unused typing target with a zero rectangle.
+        // A real typing region is retained and verified against current keyboard focus.
+        if (Kind == "type_text" && Rectangle is { X: 0, Y: 0, Width: 0, Height: 0 })
+            return (this with { Rectangle = null }).Validate(turn);
         if (Kind is "click" or "double_click" or "move" or "drag" or "scroll" && Rectangle is null &&
             control is { Bounds.IsValid: true })
             return (this with { Rectangle = control.Bounds }).Validate(turn);
@@ -78,6 +82,8 @@ public sealed record Proposal(
                 Math.Max(1, halfWidth * 2), Math.Max(1, halfHeight * 2)) }).Validate(turn);
         }
         int messageLimit = Kind == "answer" ? 6000 : 1000;
+        if (Kind == "set_text" && (control is not { CanSetText: true } || Rectangle is not null))
+            throw new InvalidDataException("set_text requires a visible control with CanSetText=true and rect=null. If the editor has focus and has no writable ValuePattern, use type_text.");
         if (string.IsNullOrWhiteSpace(Message) || Rectangle is { IsValid: false })
             throw new InvalidDataException("The assistant returned an invalid message or highlight.");
         if (Message.Length > messageLimit)
@@ -102,7 +108,7 @@ public sealed record Proposal(
             "drag" => workflowAction && Rectangle is not null && End is not null && Text is null,
             "scroll" => workflowAction && Rectangle is not null && Scroll is >= -8 and <= 8 and not 0 && Text is null,
             "keypress" => workflowAction && Rectangle is null && Text is not null && DesktopKeys.IsAllowed(Text),
-            "type_text" => workflowAction && Rectangle is null && Text is { Length: > 0 and <= 4000 } &&
+            "type_text" => workflowAction && Text is { Length: > 0 and <= 4000 } &&
                 !Text.Any(TextValidation.IsControlExceptWhitespace) && (ControlId is null || control is not null),
             "switch_window" => workflowAction && Rectangle is null && Text is null &&
                 turn.Windows?.Any(window => window.Id == WindowId) == true,

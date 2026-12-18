@@ -67,7 +67,8 @@ internal static class DesktopInput
             return false;
 
         if (proposal.Kind is "keypress" or "type_text" && !SafeFocusedElement(target,
-                proposal.Kind == "type_text" ? proposal.Text : null, expected, officeFocusEstablished))
+                proposal.Kind == "type_text" ? proposal.Text : null, expected, officeFocusEstablished,
+                proposal.Kind == "type_text" && proposal.Rectangle is not null ? start : null))
             return false;
 
         token.ThrowIfCancellationRequested();
@@ -145,7 +146,7 @@ internal static class DesktopInput
         Native.IsActiveInputSurface(target) && Native.IsWindowEnabled(target.Handle);
 
     private static bool SafeFocusedElement(DesktopWindow target, string? text, ControlSnapshot? expected,
-        bool officeFocusEstablished)
+        bool officeFocusEstablished, Point? intendedPoint)
     {
         try
         {
@@ -154,6 +155,12 @@ internal static class DesktopInput
                 return false;
             if (text is null)
                 return true;
+
+            // A model may include the intended editor's observed region with a typing
+            // instruction. This verifies the focus instead of clicking that region.
+            if (intendedPoint is { } point && (!IsWithinTarget(element, target.Handle) ||
+                !element.Current.BoundingRectangle.Contains(point)))
+                return false;
 
             // LibreOffice's custom VCL editor reports the SALFRAME window as focused,
             // even when a verified cell, search box, document, or slide editor has focus.

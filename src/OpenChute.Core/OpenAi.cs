@@ -23,8 +23,12 @@ public sealed record ProposalRetry(string Feedback, TimeSpan Delay)
         if (previousRetries >= 2)
             return null;
         if (error is JsonException or InvalidDataException)
+        {
+            string detail = error is InvalidDataException invalid ? invalid.Message + " " : "";
             return new("The previous proposal did not match the required JSON or valid action for the observed window. " +
-                "No action was sent. Return one schema-compliant proposal for the fresh observation.", TimeSpan.FromMilliseconds(750));
+                detail + "No action was sent. Return one schema-compliant proposal for the fresh observation. " +
+                "For keypress, invoke and set_text use rect=null; type_text uses the focused editor and may use rect=null.", TimeSpan.FromMilliseconds(750));
+        }
         if (error is HttpRequestException or TimeoutException or ProviderException { Retryable: true })
         {
             TimeSpan delay = error is ProviderException { RetryAfter: { } after } && after > TimeSpan.FromSeconds(1)
@@ -74,7 +78,11 @@ public sealed class OpenAiAssistant(HttpClient client, string credential, string
         Scroll is a signed number of wheel notches from -8 to 8, excluding zero. For annotations use rect for the shape or label bounds, or a zero-size rect
         for an arrow's starting point and end for its arrowhead. Return continue=false when the
         requested annotations are complete. For keyboard actions use one offered safe key chord. Prefer native set_text
-        to physical typing. Select and observe the intended editor or cell before physical typing.
+        to physical typing when CanSetText is true. If the editor is focused but CanSetText is false,
+        use type_text with the exact requested text, control_id=null or the observed focused control ID,
+        and rect=null or the focused editor's visible verification region. It will type into current
+        keyboard focus without clicking that region. Select and observe the intended editor or cell
+        before physical typing. For keypress, invoke and set_text use rect=null.
         Ctrl+V can paste only material copied by Ctrl+C during the current workflow. When the
         user explicitly asks to cut selected content within a local Office document, use Ctrl+X
         after observing the intended selection and obtain the required review.
@@ -96,7 +104,7 @@ public sealed class OpenAiAssistant(HttpClient client, string credential, string
             "message":{"type":"string"},
             "control_id":{"type":["string","null"]},
             "text":{"type":["string","null"]},
-            "rect":{"anyOf":[{"type":"null"},{"type":"object","properties":{"x":{"type":"integer"},"y":{"type":"integer"},"width":{"type":"integer"},"height":{"type":"integer"}},"required":["x","y","width","height"],"additionalProperties":false}]},
+            "rect":{"description":"Pointer bounds, or an optional region verifying the focused editor for type_text. Null for keypress, invoke, set_text and final answers.","anyOf":[{"type":"null"},{"type":"object","properties":{"x":{"type":"integer"},"y":{"type":"integer"},"width":{"type":"integer"},"height":{"type":"integer"}},"required":["x","y","width","height"],"additionalProperties":false}]},
             "continue":{"type":["boolean","null"]},
             "window_id":{"type":["string","null"]},
             "app_id":{"type":["string","null"]},
