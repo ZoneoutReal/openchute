@@ -177,7 +177,10 @@ internal static class DesktopInput
                 return false;
 
             var type = element.Current.ControlType;
-            if (type != ControlType.Edit && type != ControlType.Document)
+            // Browser contenteditable regions (including diagram labels) may be exposed
+            // as groups instead of edit controls. Still require focused, writable text.
+            bool editableGroup = type == ControlType.Group && element.Current.IsKeyboardFocusable;
+            if (type != ControlType.Edit && type != ControlType.Document && !editableGroup)
                 return false;
 
             bool multiline = text.IndexOfAny(['\r', '\n', '\t']) >= 0;
