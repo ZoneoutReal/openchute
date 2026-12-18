@@ -13,25 +13,26 @@ To verify a ZIP in PowerShell, compare the output with the value in its matching
 Get-FileHash .\OpenChute-0.1.0-win-x64.zip -Algorithm SHA256
 ```
 
-## Try the session overlay
+## Try OpenChute
 
-The steps below use the current source build. The published 0.1.0 preview uses separate Guide and Act controls. [Preview guide](https://github.com/ZoneoutReal/openchute/blob/v0.1.0/README.md)
+The current source build opens as a small icon and status at the top of the screen. The published 0.1.0 preview uses the earlier Guide and Act interface. [Preview guide](https://github.com/ZoneoutReal/openchute/blob/v0.1.0/README.md)
 
-1. Open an app you use. While OpenChute is running, press **Ctrl + Alt + Space** to open the overlay with that window selected. You can also select a window in the overlay.
-2. Type a request and press **Enter** or choose **Send**. With the offline demo, try **point to Seven** in Calculator. Connect a model under **Settings** for free-form requests.
-3. Ask where a control is to see its highlight. When you request an edit or click, check the target and any replacement text before choosing **Apply once**.
+1. Right-click the icon and choose **Settings** to connect a model. Voice activation uses a saved OpenAI API key.
+2. Focus the app you want help with and press **Ctrl + Alt + Space**. Grant the first-use permissions, then speak when the icon says **Listening**. OpenChute submits the request after a pause and returns to listening after a successful answer.
+3. Press **Ctrl + Alt + T** to type a request instead. Press Enter to submit and Shift + Enter for a new line.
+4. If the icon says **Review**, click it to see the proposed click or text edit. Choose **Apply once** to authorize the action.
 
-Use **Stop** or **Escape** to cancel. Windows may finish a click or edit after dispatch. Press the shortcut again to minimize the overlay.
+While a session is running, click the icon, press **Ctrl + Alt + Space**, or press Escape twice to stop. A click or edit Windows already received may finish. Right-click the icon for the last response, settings, and quit.
 
 ## Connect a model
 
 | Connection | Setup |
 | --- | --- |
-| OpenAI API key | Enter your key under **Model and sign-in**, choose **Save key**, then select **OpenAI API key**. The default model is `gpt-6.2-sol`. Select a model with image and structured-output support if your API project has different access. |
+| OpenAI API key | Enter your key under **Settings**, choose **Save key**, then select **OpenAI API key**. The default model is `gpt-6.2-sol`. Select a model with image and structured-output support if your API project has different access. |
 | ChatGPT plan | Choose **Continue with ChatGPT** and review the permissions in your browser. Select **ChatGPT plan** and an eligible model in OpenChute. ChatGPT plan usage is subject to account, workspace, and model availability. |
 | Offline demo | Built-in mode for basic commands using Windows accessibility information. |
 
-Choose **Voice** to record and **Send voice** when you finish. OpenChute transcribes the recording using your saved OpenAI API key and submits it to the selected connection. **Stop** or **Escape** discards an active recording. Windows voice typing (**Windows + H**) can dictate into the request box with either model connection.
+OpenChute uses local speech activity detection to submit a short recording automatically at the end of an utterance. Transcription uses the saved OpenAI API key. Settings allows a separate model connection for the response. Windows voice typing (**Windows + H**) also works in optional text entry.
 
 See [privacy and data handling](docs/privacy.md) and the [QA report](docs/qa.md) for scope and verification. See the [session overlay design](docs/session-ux.md) for the current source build.
 

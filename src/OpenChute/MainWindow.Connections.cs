@@ -75,6 +75,8 @@ public partial class MainWindow
             session.Select(TargetPicker.SelectedItem as DesktopWindow, connectionChanged: true);
             microphonePermission = false;
             sharing = null;
+            if (SelectedConnection == Connection.Demo)
+                ProviderPicker.SelectedIndex = (int)Connection.ApiKey;
             Status("OpenAI API key saved.");
         }
         UpdateConnections();
@@ -238,46 +240,80 @@ public partial class MainWindow
             ?? models.FirstOrDefault();
     }
 
-    private async void Voice_Click(object sender, RoutedEventArgs args)
-    {
-        if (microphone is not null)
-            await FinishRecordingAsync(sendRequest: true);
-        else
-            StartRecording();
-    }
-
-    private void StartRecording()
+    private async void BeginVoiceSession()
     {
         if (workingOnAccount)
-        {
-            Status("Finish connecting your account or choose Stop.");
             return;
-        }
-
-        if (settings.Key is null)
-        {
-            Status("Voice needs a saved OpenAI API key. To use Windows dictation, focus Request and press Windows + H.");
-            return;
-        }
-
-        if (TargetPicker.SelectedItem is not DesktopWindow target || !target.TryGetBounds(out var bounds))
-        {
-            Status("Select an open window before recording a request.");
-            return;
-        }
 
         CancelTurn();
-        if (!microphonePermission)
+        SelectActiveWindow();
+        ShowPanel(Panel.None);
+        if (settings.Key is null)
         {
-            microphonePermission = MessageBox.Show(this,
-                "Allow OpenChute to send recordings to OpenAI using your saved API key? Choose Send voice to transcribe and submit a request for the selected window.",
-                "Voice transcription", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No)
-                == MessageBoxResult.Yes;
-            if (!microphonePermission)
+            SetPhase("Setup");
+            Notice("Voice requires an OpenAI API key. Right-click the icon to open Settings or type a request.");
+            return;
+        }
+
+        if (TargetPicker.SelectedItem is not DesktopWindow target || !target.TryGetBounds(out _))
+        {
+            SetPhase("Choose app");
+            Status("Open the app you want to use, then press Ctrl + Alt + Space.");
+            return;
+        }
+
+        if (SelectedConnection == Connection.ChatGpt && settings.Session is not { CanUsePlan: true })
+        {
+            SetPhase("Setup");
+            Notice("Connect an eligible ChatGPT account in Settings.");
+            return;
+        }
+
+        bool shareWindow = SelectedConnection != Connection.Demo && sharing != (target, SelectedConnection);
+        if (!microphonePermission || shareWindow)
+        {
+            SetPhase("Permission");
+            string destination = SelectedConnection == Connection.ChatGpt ? "your ChatGPT plan" : "your OpenAI API account";
+            string message = "Allow OpenChute to listen while the icon says Listening? Spoken requests are sent for transcription after a pause using your saved API key.";
+            if (shareWindow)
+                message += $" Each request also shares an image and control labels from “{target.Title}” with {destination}.";
+            message += " Click the icon or use the shortcut to stop.";
+            if (!RequestPermission(message, "Start voice session"))
             {
-                Status("Microphone sharing was declined.");
+                SetPhase("Paused");
+                Status("Voice session declined.");
                 return;
             }
+
+            microphonePermission = true;
+            if (shareWindow)
+                sharing = (target, SelectedConnection);
+        }
+
+        voiceSession = true;
+        escapeShortcut.Start();
+        await StartVoiceCaptureAsync();
+    }
+
+    private async Task StartVoiceCaptureAsync()
+    {
+        if (!voiceSession || microphone is not null || work is not null || review is not null)
+            return;
+
+        long turn = Gate.Begin();
+        if (stoppingRecording is { } stopping)
+        {
+            await stopping;
+            if (!Gate.IsCurrent(turn) || !voiceSession)
+                return;
+        }
+
+        if (TargetPicker.SelectedItem is not DesktopWindow target || !target.TryGetBounds(out var bounds) ||
+            !Native.IsExpectedForeground(target))
+        {
+            voiceSession = false;
+            SetPhase("Paused");
+            return;
         }
 
         try
@@ -286,58 +322,67 @@ public partial class MainWindow
             microphone.Start();
             monitoredTarget = target;
             monitoredBounds = bounds;
+            listeningTime.Restart();
             microphoneTimer.Start();
-            TalkButton.Content = "Send voice";
-            AskButton.IsEnabled = false;
-            SessionState.Text = "Listening";
-            Status("Speak, then choose Send voice. Escape discards the recording.");
+            SetPhase("Listening");
         }
         catch (Exception)
         {
             microphone?.Dispose();
             microphone = null;
-            Status("The microphone is unavailable. Check Windows microphone access or type your request.");
+            voiceSession = false;
+            SetPhase("Paused");
+            Notice("The microphone is unavailable. Check Windows microphone access or type a request.");
         }
     }
 
-    private async Task FinishRecordingAsync(bool sendRequest = false)
+    private async Task FinishRecordingAsync()
     {
         if (microphone is not { } recording)
             return;
 
         microphone = null;
+        microphoneTimer.Stop();
+        listeningTime.Stop();
+        if (!recording.HasUtterance)
+        {
+            long turn = Gate.Begin();
+            stoppingRecording = DiscardRecordingAsync(recording);
+            await stoppingRecording;
+            if (Gate.IsCurrent(turn) && voiceSession)
+                await StartVoiceCaptureAsync();
+            return;
+        }
+
         var target = monitoredTarget;
         var bounds = monitoredBounds;
-        var operation = StartOperation(45);
+        var operation = StartOperation(45, preserveVoice: true);
         monitoredTarget = target;
         monitoredBounds = bounds;
-        SessionState.Text = "Transcribing";
+        SetPhase("Transcribing");
         bool submit = false;
+
         try
         {
-            Status("Transcribing…");
             byte[] wave = await recording.StopAsync().WaitAsync(TimeSpan.FromSeconds(4), operation.Token);
             if (wave.Length == 0)
-            {
-                Status("No speech was detected. Choose Voice to try again.");
                 return;
-            }
 
             string transcript = await OpenAiAssistant.TranscribeAsync(http, settings.Key!, wave, operation.Token);
             if (!Gate.IsCurrent(operation.Turn))
                 return;
 
-            if (transcript.Length == 0)
+            if (transcript.Length > PromptBox.MaxLength)
             {
-                Status("The transcription was empty. Try again or type your request.");
+                voiceSession = false;
+                PromptBox.Text = transcript[..PromptBox.MaxLength];
+                Notice("The spoken request is too long. Open text entry to edit it.");
+                SetPhase("Paused");
                 return;
             }
 
-            PromptBox.Text = transcript.Length > PromptBox.MaxLength ? transcript[..PromptBox.MaxLength] : transcript;
-            PromptBox.Focus();
-            submit = sendRequest && transcript.Length <= PromptBox.MaxLength;
-            if (!submit)
-                Status("Review the transcript, then choose Send.");
+            PromptBox.Text = transcript;
+            submit = !string.IsNullOrWhiteSpace(transcript);
         }
         catch (Exception error)
         {
@@ -346,16 +391,13 @@ public partial class MainWindow
         finally
         {
             recording.Dispose();
-            if (Gate.IsCurrent(operation.Turn))
-            {
-                monitoredTarget = null;
-                monitoredBounds = null;
-            }
             FinishOperation(operation);
+            if (!submit && voiceSession && Gate.IsCurrent(operation.Turn))
+                await StartVoiceCaptureAsync();
         }
 
-        if (submit)
-            await AskAsync();
+        if (submit && voiceSession && Gate.IsCurrent(operation.Turn))
+            await AskAsync(fromVoice: true);
     }
 
     private static async Task DiscardRecordingAsync(Microphone recording)

@@ -1,87 +1,87 @@
 <Window x:Class="OpenChute.MainWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    Title="OpenChute" Icon="Assets/OpenChute.ico" Width="448" MinWidth="320"
-    WindowStyle="None" ResizeMode="NoResize" SizeToContent="Height"
-    AllowsTransparency="True" Background="Transparent" Topmost="True"
+    Title="OpenChute" Icon="Assets/OpenChute.ico" SizeToContent="WidthAndHeight" MinWidth="0"
+    WindowStyle="None" ResizeMode="NoResize"
+    AllowsTransparency="True" Background="Transparent" Topmost="True" ShowActivated="False"
     FontFamily="Segoe UI" FontSize="13" Foreground="{StaticResource Ink}"
     PreviewKeyDown="WindowKeyDown">
-  <Border Background="{StaticResource Paper}" BorderBrush="#396255" BorderThickness="1" CornerRadius="12">
-    <DockPanel>
-      <Border DockPanel.Dock="Top" Background="#193B30" CornerRadius="11,11,0,0" Padding="12,8">
-        <Grid>
-          <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="*" />
-            <ColumnDefinition Width="Auto" />
-          </Grid.ColumnDefinitions>
-          <Border Background="Transparent" MouseLeftButtonDown="DragHeader"
-                  AutomationProperties.Name="OpenChute title">
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-              <Image Source="Assets/OpenChute.png" Width="25" Height="25" Margin="0,0,8,0" />
-              <TextBlock Text="OpenChute" Foreground="White" FontWeight="SemiBold" FontSize="14"
-                         VerticalAlignment="Center" />
-              <TextBlock x:Name="SessionState" Foreground="#D2EADF" Margin="10,0,0,0"
-                         VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
-            </StackPanel>
-          </Border>
-          <StackPanel Grid.Column="1" Orientation="Horizontal">
-            <Button Content="_Stop" Click="Stop_Click" Style="{StaticResource HeaderButton}"
-                    AutomationProperties.HelpText="Stop the current request or recording. Escape also stops." />
-            <Button Content="⚙" Click="ToggleSettings_Click" Style="{StaticResource HeaderButton}"
-                    AutomationProperties.Name="Settings" ToolTip="Settings" />
-            <Button Content="×" Click="Minimize_Click" Style="{StaticResource HeaderButton}" Margin="0"
-                    AutomationProperties.Name="Minimize" ToolTip="Minimize" />
-          </StackPanel>
-        </Grid>
-      </Border>
-
-      <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-        <StackPanel Margin="12,10,12,12">
-          <DockPanel Margin="0,0,0,8" LastChildFill="True">
-            <TextBlock DockPanel.Dock="Left" Text="Window" Margin="0,0,8,0" VerticalAlignment="Center"
-                       Foreground="{StaticResource Muted}" />
-            <Button DockPanel.Dock="Right" Content="↻" Click="Refresh_Click" Margin="6,0,0,0"
-                    AutomationProperties.Name="Refresh windows" ToolTip="Refresh windows" />
-            <ComboBox x:Name="TargetPicker" MinHeight="30" AutomationProperties.Name="Target window"
-                      DropDownOpened="TargetPicker_DropDownOpened" SelectionChanged="ContextChanged" />
-          </DockPanel>
-
-          <Border BorderThickness="1" BorderBrush="{StaticResource Line}" CornerRadius="7" Background="White"
-                  Padding="6,4" Margin="0,0,0,1">
-            <Grid>
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-              </Grid.ColumnDefinitions>
-              <Grid Margin="2,0,6,0" VerticalAlignment="Center">
-                <TextBlock Text="Ask about this window…" IsHitTestVisible="False" Margin="6,5"
-                           Foreground="{StaticResource Muted}">
-                  <TextBlock.Style>
-                    <Style TargetType="TextBlock">
-                      <Setter Property="Visibility" Value="Collapsed" />
-                      <Style.Triggers>
-                        <DataTrigger Binding="{Binding Text, ElementName=PromptBox}" Value="">
-                          <Setter Property="Visibility" Value="Visible" />
-                        </DataTrigger>
-                      </Style.Triggers>
-                    </Style>
-                  </TextBlock.Style>
-                </TextBlock>
-                <TextBox x:Name="PromptBox" AutomationProperties.Name="Request" MinHeight="30" MaxHeight="100"
-                         TextWrapping="Wrap" AcceptsReturn="True" MaxLength="4000" VerticalScrollBarVisibility="Auto"
-                         Padding="5,4" BorderThickness="0" Background="Transparent"
-                         AutomationProperties.HelpText="Enter sends the request. Shift+Enter adds a new line." />
-              </Grid>
-              <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Bottom">
-                <Button x:Name="TalkButton" Content="Voice" Click="Voice_Click"
-                        AutomationProperties.HelpText="Start recording. Choose Send voice to finish. Voice uses your saved API key." />
-                <Button x:Name="AskButton" Content="_Send" Margin="0" Click="Ask_Click"
-                        Style="{StaticResource SendButton}" />
-              </StackPanel>
+  <StackPanel HorizontalAlignment="Center">
+    <Button x:Name="IndicatorButton" AutomationProperties.Name="OpenChute activity"
+            AutomationProperties.HelpText="Click to start or stop voice. Right-click for typing, settings and review."
+            Content="{Binding Text, ElementName=SessionState}" Click="Indicator_Click" Padding="0" Margin="0,0,0,4" HorizontalAlignment="Center"
+            Cursor="Hand" Background="Transparent" BorderThickness="0">
+      <Button.ContextMenu>
+        <ContextMenu Opened="IndicatorMenu_Opened">
+          <MenuItem Header="Type a request" InputGestureText="Ctrl+Alt+T" Click="OpenText_Click" />
+          <MenuItem x:Name="PendingReviewMenu" Header="Review action" Click="OpenReview_Click" />
+          <MenuItem x:Name="LastResponseMenu" Header="Last response" Click="OpenResponse_Click" />
+          <Separator />
+          <MenuItem Header="Settings" Click="ToggleSettings_Click" />
+          <MenuItem Header="Stop" InputGestureText="Esc twice" Click="Stop_Click" />
+          <MenuItem Header="Hide" Click="Minimize_Click" />
+          <MenuItem Header="Quit" Click="Quit_Click" />
+        </ContextMenu>
+      </Button.ContextMenu>
+      <Button.Template>
+        <ControlTemplate TargetType="Button">
+          <StackPanel HorizontalAlignment="Center" Background="Transparent">
+            <Grid Width="50" Height="50">
+              <Ellipse Fill="#FAF8F2" Stroke="#193B30" StrokeThickness="1.5" Margin="2" />
+              <Image Source="Assets/OpenChute.png" Width="42" Height="42" />
+              <Ellipse x:Name="ActivityRing" Stroke="#BB4D2A" StrokeThickness="2.5" StrokeDashArray="2,1" Opacity="0" />
+              <Ellipse x:Name="FocusRing" Stroke="#193B30" StrokeThickness="2" Opacity="0" />
             </Grid>
-          </Border>
-
-          <Border x:Name="FeedbackPanel" Visibility="Collapsed" Margin="0,9,0,0" Background="White"
+            <Border Background="#193B30" CornerRadius="4" Padding="8,3" Margin="0,3,0,0" HorizontalAlignment="Center">
+              <TextBlock Text="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}"
+                         Foreground="#F8FFF9" FontSize="12" FontWeight="SemiBold"
+                         AutomationProperties.LiveSetting="Polite" />
+            </Border>
+          </StackPanel>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="FocusRing" Property="Opacity" Value="0.7" />
+            </Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+              <Setter TargetName="FocusRing" Property="Opacity" Value="1" />
+            </Trigger>
+            <Trigger Property="Content" Value="Listening">
+              <Setter TargetName="ActivityRing" Property="Opacity" Value="1" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Button.Template>
+    </Button>
+    <TextBlock x:Name="SessionState" Visibility="Collapsed" />
+    <Border x:Name="AuxPanel" Visibility="Collapsed" Width="374" MaxWidth="{Binding MaxWidth, RelativeSource={RelativeSource AncestorType=Window}}"
+            Padding="10" Background="{StaticResource Paper}" BorderThickness="1" BorderBrush="#396255"
+            CornerRadius="9">
+      <ScrollViewer MaxHeight="440" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel>
+          <DockPanel Margin="0,0,0,7">
+            <Button DockPanel.Dock="Right" Content="×" AutomationProperties.Name="Close panel"
+                    Click="ClosePanel_Click" Margin="4,0,0,0" Padding="7,0" />
+            <TextBlock x:Name="PanelTitle" FontWeight="SemiBold" VerticalAlignment="Center" />
+          </DockPanel>
+          <Grid x:Name="TextPanel" Visibility="Collapsed">
+            <TextBlock Text="Type a request…" IsHitTestVisible="False" Margin="8,6" Foreground="{StaticResource Muted}">
+              <TextBlock.Style>
+                <Style TargetType="TextBlock">
+                  <Setter Property="Visibility" Value="Collapsed" />
+                  <Style.Triggers>
+                    <DataTrigger Binding="{Binding Text, ElementName=PromptBox}" Value="">
+                      <Setter Property="Visibility" Value="Visible" />
+                    </DataTrigger>
+                  </Style.Triggers>
+                </Style>
+              </TextBlock.Style>
+            </TextBlock>
+            <TextBox x:Name="PromptBox" AutomationProperties.Name="Request" MinHeight="34" MaxHeight="120"
+                     TextWrapping="Wrap" AcceptsReturn="True" MaxLength="4000" VerticalScrollBarVisibility="Auto"
+                     Padding="7,5" Background="Transparent"
+                     AutomationProperties.HelpText="Press Enter to submit. Shift+Enter adds a new line." />
+          </Grid>
+          <Border x:Name="FeedbackPanel" Visibility="Collapsed" Margin="0" Background="White"
                   BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="7" Padding="10,8">
             <StackPanel>
               <ScrollViewer x:Name="ResponseScroll" MaxHeight="220" VerticalScrollBarVisibility="Auto">
@@ -115,8 +115,18 @@
             </StackPanel>
           </Border>
 
-          <StackPanel x:Name="SettingsPanel" Visibility="Collapsed" Margin="0,11,0,0">
-            <Separator Margin="0,0,0,8" />
+          <StackPanel x:Name="SettingsPanel" Visibility="Collapsed" Margin="0">
+            <TextBlock Text="Target window" Style="{StaticResource FieldLabel}" />
+          <DockPanel Margin="0,0,0,8" LastChildFill="True">
+            <TextBlock DockPanel.Dock="Left" Text="Window" Margin="0,0,8,0" VerticalAlignment="Center"
+                       Foreground="{StaticResource Muted}" />
+            <Button DockPanel.Dock="Right" Content="↻" Click="Refresh_Click" Margin="6,0,0,0"
+                    AutomationProperties.Name="Refresh windows" ToolTip="Refresh windows" />
+            <ComboBox x:Name="TargetPicker" MinHeight="30" AutomationProperties.Name="Target window"
+                      DropDownOpened="TargetPicker_DropDownOpened" SelectionChanged="ContextChanged" />
+          </DockPanel>
+
+
             <TextBlock Text="Connection" Style="{StaticResource FieldLabel}" />
             <ComboBox x:Name="ProviderPicker" AutomationProperties.Name="Model connection"
                       SelectedIndex="0" SelectionChanged="ContextChanged" Margin="0,0,0,8">
@@ -141,9 +151,10 @@
             <ComboBox x:Name="ChatGptModels" DisplayMemberPath="DisplayName"
                       AutomationProperties.Name="ChatGPT model" SelectionChanged="ContextChanged" />
             <TextBlock x:Name="AccountStatus" TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,5,0,0" />
+            <TextBlock Text="{Binding Text, ElementName=StatusText}" TextWrapping="Wrap" Margin="0,8,0,0" />
           </StackPanel>
         </StackPanel>
       </ScrollViewer>
-    </DockPanel>
-  </Border>
+    </Border>
+  </StackPanel>
 </Window>

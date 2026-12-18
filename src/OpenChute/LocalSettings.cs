@@ -5,7 +5,7 @@ using OpenChute.Core;
 
 namespace OpenChute;
 
-internal sealed record LocalSettings(string HostId, string? Key, ChatGptSession? Session)
+internal sealed record LocalSettings(string HostId, string? Key, ChatGptSession? Session, string? PreferredConnection = null)
 {
     internal static LocalSettings Create() => new($"urn:uuid:{Guid.NewGuid():D}", null, null);
 }

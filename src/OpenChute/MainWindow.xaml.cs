@@ -15,6 +15,8 @@ namespace OpenChute;
 public partial class MainWindow : Window
 {
     private const int ShowWindowShortcutId = 1;
+    private const int TextShortcutId = 2;
+    private enum Panel { None, Text, Settings, Response, Review }
     private enum Connection { Demo, ApiKey, ChatGpt }
 
     private sealed record Review(long Turn, DesktopWindow Target, PixelBounds Bounds, string WindowTitle,
@@ -28,7 +30,9 @@ public partial class MainWindow : Window
     private TurnGate Gate => session.Gate;
     private readonly HighlightWindow highlight = new();
     private readonly DispatcherTimer overlayTimer = new() { Interval = TimeSpan.FromMilliseconds(160) };
-    private readonly DispatcherTimer microphoneTimer = new() { Interval = TimeSpan.FromSeconds(30) };
+    private readonly DispatcherTimer microphoneTimer = new() { Interval = TimeSpan.FromMilliseconds(90) };
+    private readonly EscapeShortcut escapeShortcut;
+    private readonly Stopwatch listeningTime = new();
     private readonly Native.WinEventProc foregroundChanged;
     private LocalSettings settings = LocalSettings.Create();
     private CancellationTokenSource? work;
@@ -37,6 +41,10 @@ public partial class MainWindow : Window
     private PixelBounds? monitoredBounds;
     private FrameRectangle? highlightBounds;
     private string? highlightLabel;
+    private string? replyNote;
+    private bool voiceSession;
+    private Panel visiblePanel;
+    private Task? stoppingRecording;
     private (DesktopWindow Target, Connection Connection)? sharing;
     private Review? review;
     private nint foregroundHook;
@@ -45,21 +53,30 @@ public partial class MainWindow : Window
     private readonly nint initialForeground = Native.GetForegroundWindow();
     private nint lastExternalForeground;
     private bool refreshingWindows;
-    private string IdleState => SelectedConnection == Connection.Demo ? "Offline" : "";
+    private const string IdleState = "Ready";
 
     public MainWindow()
     {
         InitializeComponent();
         lastExternalForeground = initialForeground;
         var workArea = SystemParameters.WorkArea;
-        MinWidth = Math.Min(MinWidth, workArea.Width);
-        Width = Math.Min(Width, workArea.Width);
-        MaxHeight = Math.Max(160, workArea.Height - 44);
+        MaxWidth = Math.Min(410, workArea.Width);
+        MaxHeight = Math.Max(160, workArea.Height - 30);
+        escapeShortcut = new(Dispatcher, () => Stop_Click(this, new RoutedEventArgs()));
+        SizeChanged += (_, _) =>
+        {
+            if (IsLoaded && WindowState != WindowState.Minimized)
+                Dispatcher.InvokeAsync(PositionIndicator, DispatcherPriority.Render);
+        };
         foregroundChanged = ForegroundChanged;
         Loaded += OnLoaded;
         Closed += OnClosed;
         overlayTimer.Tick += (_, _) => CheckTarget();
-        microphoneTimer.Tick += async (_, _) => await FinishRecordingAsync();
+        microphoneTimer.Tick += async (_, _) =>
+        {
+            if (microphone is { } capture && (capture.UtteranceEnded || listeningTime.Elapsed >= TimeSpan.FromSeconds(30)))
+                await FinishRecordingAsync();
+        };
     }
 
     private Connection SelectedConnection => (Connection)Math.Max(0, ProviderPicker.SelectedIndex);
@@ -71,11 +88,12 @@ public partial class MainWindow : Window
         const uint alt = 0x0001;
         const uint control = 0x0002;
         const uint noRepeat = 0x4000;
-        const uint space = 0x20;
         var source = HwndSource.FromHwnd(new WindowInteropHelper(this).Handle);
-        if (source is null || !Native.RegisterHotKey(source.Handle, ShowWindowShortcutId, alt | control | noRepeat, space))
+        if (source is null)
             return;
 
+        Native.RegisterHotKey(source.Handle, ShowWindowShortcutId, alt | control | noRepeat, 0x20);
+        Native.RegisterHotKey(source.Handle, TextShortcutId, alt | control | noRepeat, 0x54);
         shortcutSource = source;
         source.AddHook(HandleShortcut);
     }
@@ -83,51 +101,153 @@ public partial class MainWindow : Window
     private nint HandleShortcut(nint window, int message, nint id, nint modifiersAndKey, ref bool handled)
     {
         const int hotKeyMessage = 0x0312;
-        if (message != hotKeyMessage || id != ShowWindowShortcutId)
+        if (message != hotKeyMessage || (id != ShowWindowShortcutId && id != TextShortcutId))
             return 0;
 
         handled = true;
-        nint foreground = Native.GetForegroundWindow();
-        if (foreground == window && WindowState != WindowState.Minimized)
-        {
-            MinimizeOverlay();
-            return 0;
-        }
-
-        if (foreground != 0 && foreground != window)
-            lastExternalForeground = foreground;
-        RefreshWindows(foreground);
-        WindowState = WindowState.Normal;
-        Activate();
-        if (TargetPicker.SelectedItem is DesktopWindow target && target.Handle == foreground)
-            Native.PositionOverlay(window, target.Handle);
-        PromptBox.Focus();
+        if (id == TextShortcutId)
+            OpenText_Click(this, new RoutedEventArgs());
+        else if (voiceSession || work is not null || review is not null)
+            Stop_Click(this, new RoutedEventArgs());
+        else
+            BeginVoiceSession();
         return 0;
     }
 
-    private void MinimizeOverlay()
+    private void SelectActiveWindow()
     {
-        if (work is not null || microphone is not null || review is not null)
-            Stop_Click(this, new RoutedEventArgs());
-        WindowState = WindowState.Minimized;
+        nint foreground = Native.GetForegroundWindow();
+        Native.GetWindowThreadProcessId(foreground, out int pid);
+        if (pid != Environment.ProcessId && pid != 0)
+            lastExternalForeground = foreground;
+        RefreshWindows(lastExternalForeground, activeOnly: lastExternalForeground != 0);
+        WindowState = WindowState.Normal;
+        PositionIndicator();
     }
 
-    private void Minimize_Click(object sender, RoutedEventArgs args) => MinimizeOverlay();
-
-    private void DragHeader(object sender, MouseButtonEventArgs args)
+    private void PositionIndicator()
     {
-        if (args.LeftButton == MouseButtonState.Pressed)
-            DragMove();
+        nint handle = new WindowInteropHelper(this).Handle;
+        if (handle != 0)
+            Native.PositionOverlay(handle, (TargetPicker.SelectedItem as DesktopWindow)?.Handle ??
+                (lastExternalForeground == 0 ? handle : lastExternalForeground));
+    }
+
+    private bool RequestPermission(string message, string title)
+    {
+        Activate();
+        var result = MessageBox.Show(this, message, title,
+            MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
+        RestoreTargetFocus();
+        return result == MessageBoxResult.Yes;
+    }
+
+    private void RestoreTargetFocus()
+    {
+        if (TargetPicker.SelectedItem is DesktopWindow target && target.TryGetBounds(out _))
+        {
+            Native.GetWindowThreadProcessId(Native.GetForegroundWindow(), out int pid);
+            if (pid == Environment.ProcessId)
+                Native.SetForegroundWindow(target.Handle);
+        }
+    }
+
+    private void ShowPanel(Panel panel)
+    {
+        visiblePanel = panel;
+        AuxPanel.Visibility = panel == Panel.None ? Visibility.Collapsed : Visibility.Visible;
+        TextPanel.Visibility = panel == Panel.Text ? Visibility.Visible : Visibility.Collapsed;
+        SettingsPanel.Visibility = panel == Panel.Settings ? Visibility.Visible : Visibility.Collapsed;
+        FeedbackPanel.Visibility = panel is Panel.Response or Panel.Review ? Visibility.Visible : Visibility.Collapsed;
+        PanelTitle.Text = panel switch
+        {
+            Panel.Text => "OpenChute",
+            Panel.Settings => "Settings",
+            Panel.Review => "Review action",
+            Panel.Response => "Last response",
+            _ => ""
+        };
+        if (panel != Panel.None)
+            Activate();
+        else
+            RestoreTargetFocus();
+    }
+
+    private void Indicator_Click(object sender, RoutedEventArgs args)
+    {
+        if (review is not null)
+            OpenReview_Click(sender, args);
+        else if (voiceSession || work is not null)
+            Stop_Click(sender, args);
+        else
+            BeginVoiceSession();
+    }
+
+    private void IndicatorMenu_Opened(object sender, RoutedEventArgs args)
+    {
+        PendingReviewMenu.IsEnabled = review is not null;
+        LastResponseMenu.IsEnabled = !string.IsNullOrWhiteSpace(StatusText.Text);
+    }
+
+    private void OpenText_Click(object sender, RoutedEventArgs args)
+    {
+        CancelTurn();
+        SelectActiveWindow();
+        ShowPanel(Panel.Text);
+        SetPhase("Typing");
+        PromptBox.Focus();
+    }
+
+    private void OpenReview_Click(object sender, RoutedEventArgs args)
+    {
+        if (review is null)
+            return;
+        ShowPanel(Panel.Review);
+    }
+
+    private void OpenResponse_Click(object sender, RoutedEventArgs args)
+    {
+        if (review is not null)
+            OpenReview_Click(sender, args);
+        else if (StatusText.Text.Length > 0)
+        {
+            if (voiceSession || work is not null)
+                CancelTurn();
+            AnswerTools.Visibility = Visibility.Visible;
+            ShowPanel(Panel.Response);
+            SetPhase("Reply");
+        }
     }
 
     private void ToggleSettings_Click(object sender, RoutedEventArgs args)
     {
-        bool opening = SettingsPanel.Visibility != Visibility.Visible;
-        SettingsPanel.Visibility = opening ? Visibility.Visible : Visibility.Collapsed;
-        if (opening)
-            ProviderPicker.BringIntoView();
-        else
-            PromptBox.Focus();
+        CancelTurn();
+        SelectActiveWindow();
+        ShowPanel(Panel.Settings);
+        SetPhase("Settings");
+        ProviderPicker.BringIntoView();
+    }
+
+    private void ClosePanel_Click(object sender, RoutedEventArgs args)
+    {
+        ShowPanel(Panel.None);
+        SetPhase(review is not null ? "Review" : voiceSession ? "Listening" : IdleState);
+    }
+
+    private void MinimizeOverlay()
+    {
+        CancelTurn();
+        ShowPanel(Panel.None);
+        WindowState = WindowState.Minimized;
+    }
+
+    private void Minimize_Click(object sender, RoutedEventArgs args) => MinimizeOverlay();
+    private void Quit_Click(object sender, RoutedEventArgs args) => Close();
+
+    private void SetPhase(string phase)
+    {
+        SessionState.Text = phase;
+        System.Windows.Automation.AutomationProperties.SetItemStatus(IndicatorButton, phase);
     }
 
     private void CopyAnswer_Click(object sender, RoutedEventArgs args)
@@ -135,11 +255,11 @@ public partial class MainWindow : Window
         try
         {
             Clipboard.SetText(StatusText.Text);
-            SessionState.Text = "Copied";
+            SetPhase("Copied");
         }
         catch (ExternalException)
         {
-            SessionState.Text = "Clipboard unavailable";
+            SetPhase("Clipboard busy");
         }
     }
 
@@ -151,6 +271,16 @@ public partial class MainWindow : Window
         try
         {
             settings = SettingsStore.Load();
+            refreshingWindows = true;
+            try
+            {
+                Connection preferred = Enum.TryParse(settings.PreferredConnection, out Connection saved)
+                    ? saved
+                    : settings.Session is { CanUsePlan: true } ? Connection.ChatGpt
+                    : settings.Key is not null ? Connection.ApiKey : Connection.Demo;
+                ProviderPicker.SelectedIndex = (int)preferred;
+            }
+            finally { refreshingWindows = false; }
             SettingsStore.Save(settings);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or
@@ -163,10 +293,8 @@ public partial class MainWindow : Window
         overlayTimer.Start();
         RefreshWindows(initialForeground);
         UpdateConnections();
-        SessionState.Text = IdleState;
-        nint handle = new WindowInteropHelper(this).Handle;
-        Native.PositionOverlay(handle, initialForeground != 0 ? initialForeground : handle);
-        PromptBox.Focus();
+        SetPhase(IdleState);
+        PositionIndicator();
     }
 
     private void OnClosed(object? sender, EventArgs args)
@@ -174,9 +302,11 @@ public partial class MainWindow : Window
         if (shortcutSource is { IsDisposed: false } source)
         {
             Native.UnregisterHotKey(source.Handle, ShowWindowShortcutId);
+            Native.UnregisterHotKey(source.Handle, TextShortcutId);
             source.RemoveHook(HandleShortcut);
         }
         CancelTurn();
+        escapeShortcut.Dispose();
         microphoneTimer.Stop();
         overlayTimer.Stop();
         if (foregroundHook != 0)
@@ -185,12 +315,13 @@ public partial class MainWindow : Window
         http.Dispose();
     }
 
-    private void RefreshWindows(nint prefer = 0)
+    private void RefreshWindows(nint prefer = 0, bool activeOnly = false)
     {
         var previous = TargetPicker.SelectedItem as DesktopWindow;
         var windows = DesktopWindow.Enumerate();
-        var next = windows.FirstOrDefault(window => window.Handle == prefer)
-            ?? windows.FirstOrDefault(window => window.Handle == previous?.Handle && window.ProcessStart == previous?.ProcessStart);
+        var next = windows.FirstOrDefault(window => window.Handle == prefer);
+        if (next is null && !activeOnly)
+            next = windows.FirstOrDefault(window => window.Handle == previous?.Handle && window.ProcessStart == previous?.ProcessStart);
         refreshingWindows = true;
         try
         {
@@ -224,7 +355,9 @@ public partial class MainWindow : Window
         sharing = null;
         Status("");
         UpdateConnections();
-        SessionState.Text = IdleState;
+        if (sender == ProviderPicker)
+            SaveSettings(settings with { PreferredConnection = SelectedConnection.ToString() });
+        SetPhase(visiblePanel == Panel.Settings ? "Settings" : IdleState);
     }
 
     private async void WindowKeyDown(object sender, KeyEventArgs args)
@@ -238,7 +371,7 @@ public partial class MainWindow : Window
             (Keyboard.Modifiers & ModifierKeys.Shift) == 0)
         {
             args.Handled = true;
-            if (AskButton.IsEnabled)
+            if (work is null && microphone is null)
                 await AskAsync();
         }
     }
@@ -247,50 +380,58 @@ public partial class MainWindow : Window
     {
         var inFlight = dispatch is { IsCompleted: false };
         CancelTurn();
-        Status(inFlight
-            ? "Stopped. A click or edit already sent to Windows may still finish. Check the selected window."
-            : "Stopped.");
+        ShowPanel(Panel.None);
+        SetPhase("Paused");
+        if (inFlight)
+            Notice("A click or edit already sent to Windows may still finish. Check the selected window.");
+        else
+            Status("Stopped.");
     }
 
-    private async void Ask_Click(object sender, RoutedEventArgs args) => await AskAsync();
-
-    private async Task AskAsync()
+    private async Task AskAsync(bool fromVoice = false)
     {
         if (workingOnAccount)
         {
-            Status("Finish connecting your account or choose Stop.");
+            Notice("Finish connecting your account or choose Stop.");
             return;
         }
 
         if (TargetPicker.SelectedItem is not DesktopWindow target)
         {
-            Status("Select a window first. Refresh the list if you just opened it.");
+            Notice("Choose a window in Settings first.");
             return;
         }
 
         string prompt = PromptBox.Text;
         if (string.IsNullOrWhiteSpace(prompt))
         {
-            PromptBox.Focus();
-            Status("Type a request or use the microphone.");
+            if (visiblePanel == Panel.Text)
+                PromptBox.Focus();
+            Notice("Say or type a request.");
             return;
         }
 
         var connection = SelectedConnection;
         if (connection == Connection.ApiKey && string.IsNullOrWhiteSpace(settings.Key))
         {
-            Status("Save an OpenAI API key under Model and sign-in.");
+            voiceSession = false;
+            SetPhase("Setup");
+            Notice("Save an OpenAI API key in Settings.");
             return;
         }
         if (connection == Connection.ChatGpt && settings.Session is not { CanUsePlan: true })
         {
-            Status("Connect an eligible ChatGPT account with permission to use its plan.");
+            voiceSession = false;
+            SetPhase("Setup");
+            Notice("Connect an eligible ChatGPT account in Settings.");
             return;
         }
 
-        var operation = StartOperation();
+        var operation = StartOperation(preserveVoice: fromVoice);
+        ShowPanel(Panel.None);
         monitoredTarget = target;
-        SessionState.Text = "Working";
+        SetPhase("Thinking");
+        bool completed = false;
         try
         {
             if (!target.TryGetBounds(out var bounds))
@@ -305,12 +446,14 @@ public partial class MainWindow : Window
             if (captureImage && sharing != (target, connection))
             {
                 string destination = connection == Connection.ApiKey ? "your OpenAI API account" : "your ChatGPT plan";
-                var permission = MessageBox.Show(this,
-                    $"Share an image of “{title}”, the visible control labels, and your request with {destination} each time you choose Send?",
-                    "Share the selected window", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
-                if (permission != MessageBoxResult.Yes)
+                bool permission = RequestPermission(
+                    $"Share an image of “{title}”, the visible control labels, and your request with {destination} when you make a request?",
+                    "Share the selected window");
+                if (!permission)
                 {
-                    Status("Window sharing was declined.");
+                    voiceSession = false;
+                    Notice("Window sharing was declined.");
+                    SetPhase("Paused");
                     return;
                 }
                 sharing = (target, connection);
@@ -344,7 +487,7 @@ public partial class MainWindow : Window
 
             var control = controls.SingleOrDefault(item => item.Control.Id == proposal.ControlId);
             highlightBounds = control?.Control.Bounds ?? proposal.Rectangle;
-            highlightLabel = proposal.Kind == "point" ? control?.Control.Name ?? "Look here" : null;
+            highlightLabel = proposal.Kind == "point" ? Brief(proposal.Message) : null;
             if (frame is not null)
             {
                 SnapshotImage.Source = frame.Image;
@@ -352,9 +495,7 @@ public partial class MainWindow : Window
             }
             if (PromptBox.Text == prompt)
                 PromptBox.Clear();
-            Status(proposal.Kind == "point" && !CanShowHighlight(target)
-                ? proposal.Message + " Focus the selected window to see the highlight."
-                : proposal.Message);
+            Status(proposal.Message);
 
             if (proposal.IsAction && control is not null)
             {
@@ -367,13 +508,19 @@ public partial class MainWindow : Window
                 ReplacementPreview.Text = proposal.Text ?? "";
                 ReplacementPreview.Visibility = proposal.Text is null ? Visibility.Collapsed : Visibility.Visible;
                 ReviewPanel.Visibility = Visibility.Visible;
-                ReviewPanel.BringIntoView();
+                highlightLabel = proposal.Kind == "invoke" ? "Click the OpenChute icon to review this action."
+                    : "Click the OpenChute icon to review this edit.";
+                SetPhase("Review");
             }
             else
             {
                 session.Remember(prompt, proposal.Message);
                 AnswerTools.Visibility = proposal.Kind == "answer" ? Visibility.Visible : Visibility.Collapsed;
+                if (proposal.Kind == "answer")
+                    replyNote = Brief(proposal.Message);
+                SetPhase("Done");
             }
+            completed = true;
             CheckTarget();
         }
         catch (Exception error)
@@ -382,13 +529,16 @@ public partial class MainWindow : Window
         }
         finally
         {
-            if (highlightBounds is null && review is null && Gate.IsCurrent(operation.Turn))
+            if (highlightBounds is null && replyNote is null && review is null && Gate.IsCurrent(operation.Turn))
             {
                 monitoredTarget = null;
                 monitoredBounds = null;
             }
             FinishOperation(operation);
         }
+
+        if (completed && voiceSession && review is null && Gate.IsCurrent(operation.Turn))
+            await StartVoiceCaptureAsync();
     }
 
     private async void Approve_Click(object sender, RoutedEventArgs args)
@@ -402,10 +552,12 @@ public partial class MainWindow : Window
         }
 
         ClearReview();
+        ShowPanel(Panel.None);
         var operation = new Operation(selected.Turn, new CancellationTokenSource(TimeSpan.FromSeconds(12)));
         work = operation.Source;
-        SessionState.Text = "Applying";
+        SetPhase("Working");
         int claimed = 0;
+        bool completed = false;
         try
         {
             Status("Checking the target and applying the approved action…");
@@ -427,20 +579,41 @@ public partial class MainWindow : Window
 
             bool applied = await task.WaitAsync(operation.Token);
             if (Gate.IsCurrent(operation.Turn))
-                Status(applied ? "Action applied." : "The control or window changed. Ask again to review a fresh action.");
+            {
+                completed = applied;
+                if (applied)
+                {
+                    session.Remember(selected.Request, $"Applied the approved {selected.Proposal.Kind} to {selected.Control.Control.Name}.");
+                    Status("Action applied.");
+                    SetPhase("Done");
+                }
+                else
+                {
+                    voiceSession = false;
+                    Notice("The control or window changed. Ask again for a fresh action.");
+                    SetPhase("Paused");
+                }
+            }
         }
         catch (Exception error)
         {
             if (Gate.IsCurrent(operation.Turn))
-                Status(Volatile.Read(ref claimed) == 1 ? "Windows did not confirm the result. Check the selected window before trying again."
+            {
+                voiceSession = false;
+                Notice(Volatile.Read(ref claimed) == 1 ? "Windows did not confirm the result. Check the selected window before trying again."
                     : ErrorMessage(error));
+                SetPhase("Paused");
+            }
         }
         finally
         {
-            if (Gate.IsCurrent(operation.Turn))
+            if (Gate.IsCurrent(operation.Turn) && completed)
                 CancelVisuals();
             FinishOperation(operation);
         }
+
+        if (completed && voiceSession && Gate.IsCurrent(operation.Turn))
+            await StartVoiceCaptureAsync();
     }
 
     private void ForegroundChanged(nint hook, uint type, nint window, int objectId, int childId, uint thread, uint timestamp)
@@ -455,9 +628,10 @@ public partial class MainWindow : Window
 
         // Windows can focus the task switcher on the way to the selected window.
         // Keep finished guidance available, while hiding it whenever the target isn't foreground.
-        if (work is null && review is null && highlightBounds is not null)
+        if (work is null && microphone is null && !voiceSession && review is null &&
+            (highlightBounds is not null || replyNote is not null))
         {
-            if (highlight.IsVisible)
+            if (highlight.IsShowing)
                 highlight.HideMark();
             return;
         }
@@ -469,6 +643,8 @@ public partial class MainWindow : Window
             {
                 bool inFlight = dispatch is { IsCompleted: false };
                 CancelTurn();
+                ShowPanel(Panel.None);
+                SetPhase("Paused");
                 Status(inFlight ? "Focus changed. An action already sent to Windows may still finish."
                     : "Focus moved to another app. Ask again when you’re ready.");
             }
@@ -484,6 +660,8 @@ public partial class MainWindow : Window
         {
             bool inFlight = dispatch is { IsCompleted: false };
             CancelTurn();
+            ShowPanel(Panel.None);
+            SetPhase("Paused");
             Status(inFlight ? "The selected window changed. Check whether the action finished."
                 : "The selected window moved, resized, or closed. Ask again for a fresh view.");
             return;
@@ -491,7 +669,9 @@ public partial class MainWindow : Window
 
         if (highlightBounds is { } rect && CanShowHighlight(target) && WindowState != WindowState.Minimized)
             highlight.Position(bounds, rect, highlightLabel);
-        else if (highlight.IsVisible)
+        else if (replyNote is { } note && CanShowHighlight(target) && WindowState != WindowState.Minimized)
+            highlight.Reply(bounds, note);
+        else if (highlight.IsShowing)
             highlight.HideMark();
     }
 
@@ -505,12 +685,12 @@ public partial class MainWindow : Window
         internal CancellationToken Token { get; } = Source.Token;
     }
 
-    private Operation StartOperation(int seconds = 80)
+    private Operation StartOperation(int seconds = 80, bool preserveVoice = false)
     {
-        CancelTurn();
+        CancelTurn(preserveVoice);
+        escapeShortcut.Start();
         var source = new CancellationTokenSource(TimeSpan.FromSeconds(seconds));
         work = source;
-        AskButton.IsEnabled = false;
         return new(Gate.Begin(), source);
     }
 
@@ -519,25 +699,28 @@ public partial class MainWindow : Window
         if (work == operation.Source)
         {
             work = null;
-            AskButton.IsEnabled = true;
-            SessionState.Text = review is null ? IdleState : "Review";
+            if (review is null && !voiceSession && (SessionState.Text is "Thinking" or "Transcribing" or "Working"))
+                SetPhase(IdleState);
         }
         operation.Source.Dispose();
     }
 
-    private void CancelTurn()
+    private void CancelTurn(bool preserveVoice = false)
     {
         Gate.Invalidate();
         work?.Cancel();
         work = null;
-        AskButton.IsEnabled = true;
-        SessionState.Text = IdleState;
-        TalkButton.Content = "Voice";
+        if (!preserveVoice)
+        {
+            voiceSession = false;
+            escapeShortcut.Stop();
+        }
+        SetPhase(IdleState);
         microphoneTimer.Stop();
         if (microphone is { } recording)
         {
             microphone = null;
-            _ = DiscardRecordingAsync(recording);
+            stoppingRecording = DiscardRecordingAsync(recording);
         }
         CancelVisuals();
     }
@@ -558,7 +741,8 @@ public partial class MainWindow : Window
         review = null;
         highlightBounds = null;
         highlightLabel = null;
-        if (highlight.IsVisible)
+        replyNote = null;
+        if (highlight.IsShowing)
             highlight.HideMark();
         ReviewPanel.Visibility = Visibility.Collapsed;
         ReviewTarget.Text = "";
@@ -569,14 +753,40 @@ public partial class MainWindow : Window
     private void Status(string message)
     {
         StatusText.Text = message;
-        FeedbackPanel.Visibility = string.IsNullOrEmpty(message) ? Visibility.Collapsed : Visibility.Visible;
         ResponseScroll.ScrollToTop();
+    }
+
+    private static string Brief(string message)
+    {
+        const int max = 370;
+        if (message.Length <= max)
+            return message;
+        int end = message.LastIndexOf(' ', max);
+        if (end <= 0)
+            end = max;
+        return message[..end] + "… (Last response)";
+    }
+
+    private void Notice(string message)
+    {
+        Status(message);
+        if (TargetPicker.SelectedItem is DesktopWindow target && target.TryGetBounds(out var bounds))
+        {
+            monitoredTarget = target;
+            monitoredBounds = bounds;
+            replyNote = Brief(message);
+            CheckTarget();
+        }
     }
 
     private void ReportError(Exception error, Operation operation)
     {
         if (Gate.IsCurrent(operation.Turn))
-            Status(ErrorMessage(error));
+        {
+            voiceSession = false;
+            Notice(ErrorMessage(error));
+            SetPhase("Paused");
+        }
     }
 
     private static string ErrorMessage(Exception error) => error switch

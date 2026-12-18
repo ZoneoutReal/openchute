@@ -134,7 +134,7 @@ internal static class Native
             return;
 
         int gutter = (int)Math.Max(12, GetDpiForWindow(overlay) * 20 / 96);
-        SetWindowPos(overlay, 0, Math.Max(info.Work.Left, info.Work.Right - bounds.Width - gutter),
+        SetWindowPos(overlay, 0, Math.Max(info.Work.Left, info.Work.Left + (info.Work.Width - bounds.Width) / 2),
             info.Work.Top + gutter, 0, 0, keepSizeOrderAndFocus);
     }
 
@@ -177,6 +177,10 @@ internal static class Native
 
     [DllImport("user32.dll")]
     internal static extern nint GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool SetForegroundWindow(nint window);
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

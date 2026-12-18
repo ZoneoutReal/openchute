@@ -15,8 +15,8 @@ internal sealed class HighlightWindow : Window
         Foreground = Brushes.White,
         FontSize = 13,
         FontWeight = FontWeights.SemiBold,
-        TextTrimming = TextTrimming.CharacterEllipsis,
-        MaxWidth = 235
+        TextWrapping = TextWrapping.Wrap,
+        MaxWidth = 278
     };
 
     internal HighlightWindow()
@@ -66,6 +66,8 @@ internal sealed class HighlightWindow : Window
         };
     }
 
+    internal bool IsShowing => IsVisible || callout.IsVisible;
+
     internal void Position(PixelBounds window, FrameRectangle rect, string? caption = null)
     {
         int x = window.Left + window.Width * rect.X / 1000;
@@ -77,6 +79,19 @@ internal sealed class HighlightWindow : Window
             Show();
         Native.SetWindowPos(handle, -1, x, y, width, height, NoActivateAndShow);
 
+        PlaceCallout(window, caption, x, y, height);
+    }
+
+    internal void Reply(PixelBounds window, string caption)
+    {
+        if (IsVisible)
+            Hide();
+        int inset = 16;
+        PlaceCallout(window, caption, window.Left + inset, window.Top + 52, 0);
+    }
+
+    private void PlaceCallout(PixelBounds window, string? caption, int x, int y, int height)
+    {
         if (string.IsNullOrWhiteSpace(caption))
         {
             if (callout.IsVisible)
@@ -85,17 +100,20 @@ internal sealed class HighlightWindow : Window
         }
 
         if (label.Text != caption)
+        {
             label.Text = caption;
+            callout.UpdateLayout();
+        }
         nint note = new WindowInteropHelper(callout).EnsureHandle();
         if (!callout.IsVisible)
             callout.Show();
         if (Native.GetWindowRect(note, out var noteBounds))
         {
-            const int gap = 4;
+            const int gap = 5;
             int noteX = Math.Clamp(x, window.Left, Math.Max(window.Left, window.Right - noteBounds.Width));
             int noteY = y - noteBounds.Height - gap;
-            if (noteY < window.Top)
-                noteY = Math.Min(y + height + gap, Math.Max(window.Top, window.Bottom - noteBounds.Height));
+            if (noteY < window.Top + 30)
+                noteY = Math.Min(y + height + gap, Math.Max(window.Top + 30, window.Bottom - noteBounds.Height));
             Native.SetWindowPos(note, -1, noteX, noteY, 0, 0, 0x0001 | NoActivateAndShow);
         }
     }

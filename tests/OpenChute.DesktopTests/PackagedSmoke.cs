@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows.Automation;
 
 namespace OpenChute.DesktopTests;
@@ -18,32 +19,25 @@ internal static class PackagedSmoke
             nint target = await WaitAsync(() => FindWindow(fixture), "fixture window", token, startupTime);
             app = Launch(appPath);
             nint assistant = await WaitAsync(() => FindWindow(app), "OpenChute window", token, startupTime);
-            await OnAutomationThread(() =>
-            {
-                var root = AutomationElement.FromHandle(assistant);
-                var picker = Find(root, "Target window");
-                ((ExpandCollapsePattern)picker.GetCurrentPattern(ExpandCollapsePattern.Pattern)).Expand();
-            }, token);
-            await OnAutomationThread(() =>
-            {
-                var root = AutomationElement.FromHandle(assistant);
-                var picker = Find(root, "Target window");
-                var entry = Find(picker, "OpenChute QA Fixture");
-                ((SelectionItemPattern)entry.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
-            }, token);
+            await WaitForPhaseAsync("Ready");
+            var initialBounds = AutomationElement.FromHandle(assistant).Current.BoundingRectangle;
+            if (initialBounds.Width > 160 || initialBounds.Height > 140)
+                throw new InvalidOperationException("OpenChute did not start with a compact indicator.");
 
             await AskAsync("point to Increment");
-            await WaitForStatusAsync("Here is the control.");
+            await WaitForPhaseAsync("Done");
             await AskAsync("click Increment");
-            await WaitForStatusAsync("Click this control.");
+            await WaitForPhaseAsync("Review");
+            await OpenReviewAsync();
             await InvokeAsync("Apply once");
-            await WaitForStatusAsync("Action applied.");
+            await WaitForPhaseAsync("Done");
             await WaitAsync(() => Find(AutomationElement.FromHandle(target), "Count: 1"), "fixture count of one", token);
 
             await AskAsync("type Text from packaged OpenChute");
-            await WaitForStatusAsync("Fill this text field.");
+            await WaitForPhaseAsync("Review");
+            await OpenReviewAsync();
             await InvokeAsync("Apply once");
-            await WaitForStatusAsync("Action applied.");
+            await WaitForPhaseAsync("Done");
             await OnAutomationThread(() =>
             {
                 var notes = FindById(AutomationElement.FromHandle(target), "notes", ControlType.Edit);
@@ -52,15 +46,33 @@ internal static class PackagedSmoke
                     throw new InvalidOperationException("The packaged app did not update the fixture text.");
             }, token);
 
-            Console.WriteLine("PASS packaged OpenChute launched and exercised Guide, Act, approved click, and approved text edit.");
+            Console.WriteLine("PASS compact indicator, on-demand typing, guide, approved click, and approved edit.");
 
-            Task AskAsync(string request) => OnAutomationThread(() =>
+            async Task AskAsync(string request)
             {
-                var root = AutomationElement.FromHandle(assistant);
-                var prompt = FindById(root, "PromptBox", ControlType.Edit);
-                ((ValuePattern)prompt.GetCurrentPattern(ValuePattern.Pattern)).SetValue(request);
-                var button = FindById(root, "AskButton", ControlType.Button);
-                ((InvokePattern)button.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+                await OnAutomationThread(() =>
+                {
+                    Native.SetForegroundWindow(target);
+                    keybd_event(0x11, 0, 0, 0);
+                    keybd_event(0x12, 0, 0, 0);
+                    Press(0x54);
+                    keybd_event(0x12, 0, 2, 0);
+                    keybd_event(0x11, 0, 2, 0);
+                }, token);
+                await WaitForPhaseAsync("Typing");
+                await OnAutomationThread(() =>
+                {
+                    var prompt = FindById(AutomationElement.FromHandle(assistant), "PromptBox", ControlType.Edit);
+                    prompt.SetFocus();
+                    ((ValuePattern)prompt.GetCurrentPattern(ValuePattern.Pattern)).SetValue(request);
+                    Press(0x0D);
+                }, token);
+            }
+
+            Task OpenReviewAsync() => OnAutomationThread(() =>
+            {
+                var indicator = FindById(AutomationElement.FromHandle(assistant), "IndicatorButton", ControlType.Button);
+                ((InvokePattern)indicator.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
             }, token);
 
             Task InvokeAsync(string name) => OnAutomationThread(() =>
@@ -72,14 +84,13 @@ internal static class PackagedSmoke
                 ((InvokePattern)button.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
             }, token);
 
-            Task<AutomationElement> WaitForStatusAsync(string expected) => WaitAsync(() =>
+            Task<AutomationElement> WaitForPhaseAsync(string expected) => WaitAsync(() =>
             {
                 var root = AutomationElement.FromHandle(assistant);
-                var status = root.FindFirst(TreeScope.Descendants, new PropertyCondition(
-                    AutomationElement.AutomationIdProperty, "StatusText"));
-                return status is not null && status.Current.Name.StartsWith(expected, StringComparison.Ordinal)
-                    ? status : null!;
-            }, $"OpenChute status “{expected}”", token);
+                var indicator = root.FindFirst(TreeScope.Descendants, new PropertyCondition(
+                    AutomationElement.AutomationIdProperty, "IndicatorButton"));
+                return indicator is not null && indicator.Current.ItemStatus == expected ? indicator : null!;
+            }, $"OpenChute phase “{expected}”", token);
         }
         finally
         {
@@ -89,6 +100,15 @@ internal static class PackagedSmoke
             if (!fixture.HasExited)
                 fixture.CloseMainWindow();
         }
+    }
+
+    [DllImport("user32.dll")]
+    private static extern void keybd_event(byte key, byte scan, uint flags, nuint extra);
+
+    private static void Press(byte key)
+    {
+        keybd_event(key, 0, 0, 0);
+        keybd_event(key, 0, 2, 0);
     }
 
     private static Process Launch(string path)
