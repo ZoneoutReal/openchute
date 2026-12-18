@@ -47,7 +47,9 @@ public sealed class OpenAiAssistant(HttpClient client, string credential, string
         for an arrow's starting point and end for its arrowhead. Return continue=false when the
         requested annotations are complete. For keyboard actions use one offered safe key chord. Prefer native set_text
         to physical typing. Select and observe the intended editor or cell before physical typing.
-        Ctrl+V can paste only material copied by Ctrl+C during the current workflow.
+        Ctrl+V can paste only material copied by Ctrl+C during the current workflow. When the
+        user explicitly asks to cut selected content within a local Office document, use Ctrl+X
+        after observing the intended selection and obtain the required review.
         Never request credential entry, transactions, sending data, destructive
         changes, installation, shells or system changes. A proposed action is not a completed action.
         Keep action messages concise for progress feedback. Speak directly to the user in a natural,

@@ -38,7 +38,7 @@ public static class DesktopKeys
         "Home", "End", "Enter", "Escape", "Ctrl+A", "Ctrl+C", "Ctrl+F", "Ctrl+Z",
         "Backspace", "Space", "F2", "Shift+Home", "Shift+End", "Shift+Left", "Shift+Right",
         "Shift+Up", "Shift+Down", "Ctrl+Home", "Ctrl+End", "Ctrl+Shift+Home", "Ctrl+Shift+End",
-        "Ctrl+B", "Ctrl+I", "Ctrl+U", "Ctrl+S", "Ctrl+D", "Ctrl+V", "Ctrl+M", "Ctrl+Enter"
+        "Ctrl+B", "Ctrl+I", "Ctrl+U", "Ctrl+S", "Ctrl+D", "Ctrl+V", "Ctrl+M", "Ctrl+Enter", "Ctrl+X"
     };
 
     public static bool IsAllowed(string key) => Supported.Contains(key);
@@ -72,6 +72,8 @@ public static class ActionApproval
         string label = targetLabel ?? "";
         if (Contains(label, CredentialWords))
             return ApprovalRequirement.Blocked;
+        if (proposal.Kind == "keypress" && string.Equals(proposal.Text, "Ctrl+X", StringComparison.OrdinalIgnoreCase))
+            return localOffice ? ApprovalRequirement.Review : ApprovalRequirement.Blocked;
         if (proposal.Kind == "wait")
             return ApprovalRequirement.Automatic;
         if (!automatic || Contains(label, ConsequentialWords))

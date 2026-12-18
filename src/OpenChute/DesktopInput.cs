@@ -28,7 +28,7 @@ internal static class DesktopInput
         ["Home"] = 0x24, ["End"] = 0x23, ["Enter"] = 0x0D, ["Escape"] = 0x1B,
         ["A"] = 0x41, ["C"] = 0x43, ["F"] = 0x46, ["Z"] = 0x5A, ["Backspace"] = 0x08,
         ["Space"] = 0x20, ["F2"] = 0x71,
-        ["B"] = 0x42, ["I"] = 0x49, ["U"] = 0x55, ["S"] = 0x53, ["D"] = 0x44, ["V"] = 0x56, ["M"] = 0x4D
+        ["B"] = 0x42, ["I"] = 0x49, ["U"] = 0x55, ["S"] = 0x53, ["D"] = 0x44, ["V"] = 0x56, ["M"] = 0x4D, ["X"] = 0x58
     };
 
     internal static string LabelAt(DesktopWindow target, PixelBounds bounds, FrameRectangle rectangle)
@@ -59,6 +59,11 @@ internal static class DesktopInput
             (!PointBelongsToTarget(target, start) || IsPasswordAt(start)))
             return false;
         if (proposal.End is { } end && !PointBelongsToTarget(target, ToPoint(bounds, end)))
+            return false;
+
+        if (proposal.Kind == "keypress" && string.Equals(proposal.Text, "Ctrl+X", StringComparison.OrdinalIgnoreCase) &&
+            (!officeFocusEstablished || !target.ProcessName.Equals("soffice.bin", StringComparison.OrdinalIgnoreCase) ||
+                Native.RootOwner(target.Handle) != target.Handle || !IsOfficeDocument(title)))
             return false;
 
         if (proposal.Kind is "keypress" or "type_text" && !SafeFocusedElement(target,
@@ -158,8 +163,7 @@ internal static class DesktopInput
                 (expected is null || expected.ProcessId == target.ProcessId))
             {
                 string title = Native.Title(target.Handle);
-                bool officeDocument = new[] { "LibreOffice Calc", "LibreOffice Writer", "LibreOffice Impress" }
-                    .Any(editor => title.EndsWith(editor, StringComparison.Ordinal));
+                bool officeDocument = IsOfficeDocument(title);
                 bool frame = element.Current.ControlType == ControlType.Window &&
                     element.Current.NativeWindowHandle == target.Handle &&
                     element.Current.ClassName.Equals("SALFRAME", StringComparison.OrdinalIgnoreCase) &&
@@ -208,6 +212,11 @@ internal static class DesktopInput
             return false;
         }
     }
+
+    private static bool IsOfficeDocument(string title) =>
+        title.EndsWith("LibreOffice Calc", StringComparison.Ordinal) ||
+        title.EndsWith("LibreOffice Writer", StringComparison.Ordinal) ||
+        title.EndsWith("LibreOffice Impress", StringComparison.Ordinal);
 
     private static bool IsWithinTarget(AutomationElement element, nint window)
     {

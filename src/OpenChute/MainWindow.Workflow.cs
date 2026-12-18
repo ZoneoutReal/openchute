@@ -222,7 +222,10 @@ public partial class MainWindow
                 var approval = ActionApproval.Classify(proposal, label, workflow && Preferences.AutomaticActions,
                     owner.ProcessName.Equals("soffice.bin", StringComparison.OrdinalIgnoreCase));
                 if (approval == ApprovalRequirement.Blocked)
-                    throw new InvalidOperationException("The selected control contains sensitive credentials.");
+                    throw new InvalidOperationException(proposal.Kind == "keypress" &&
+                        string.Equals(proposal.Text, "Ctrl+X", StringComparison.OrdinalIgnoreCase)
+                        ? "Cut is available in supported local document editors."
+                        : "The selected control contains sensitive credentials.");
 
                 string stepTarget = DescribeStep(proposal, label, choices, title);
                 bool copy = proposal.Kind == "keypress" && string.Equals(proposal.Text, "Ctrl+C", StringComparison.OrdinalIgnoreCase);

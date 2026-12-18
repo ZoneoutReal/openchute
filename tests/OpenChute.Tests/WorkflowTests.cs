@@ -41,6 +41,10 @@ public sealed class WorkflowTests
         Assert.Equal(ApprovalRequirement.Review, ActionApproval.Classify(click, "Submit", true, true));
         Assert.Equal(ApprovalRequirement.Blocked, ActionApproval.Classify(click, "Password", true, true));
         Assert.True(DesktopKeys.IsAllowed("Ctrl+M"));
+        var cut = new Proposal("keypress", "Cut selected shape", null, "Ctrl+X", null, true);
+        Assert.True(DesktopKeys.IsAllowed("Ctrl+X"));
+        Assert.Equal(ApprovalRequirement.Review, ActionApproval.Classify(cut, null, true, true));
+        Assert.Equal(ApprovalRequirement.Blocked, ActionApproval.Classify(cut, null, true));
     }
 
     [Fact]
