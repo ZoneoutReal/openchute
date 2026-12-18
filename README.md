@@ -13,15 +13,15 @@ To verify a ZIP in PowerShell, compare the output with the value in its matching
 Get-FileHash .\OpenChute-0.1.0-win-x64.zip -Algorithm SHA256
 ```
 
-## Try OpenChute
+## Try the session overlay
 
-1. Open an app you use and select its window in OpenChute. For free-form requests, connect a model under **Model and sign-in**.
-2. In **Guide**, ask a question about that window, such as **Where do I change the export format?** Choose **Ask**, then return to the window to see the highlight.
-3. Use **Act** when you want a click or text edit. Review the app, control, and exact replacement text shown, then choose **Apply once**.
+The steps below use the current source build. The published 0.1.0 preview uses separate Guide and Act controls. [Preview guide](https://github.com/ZoneoutReal/openchute/blob/v0.1.0/README.md)
 
-Some custom controls only support guidance. Use **Stop** or **Escape** to cancel pending work. Windows may finish a click or edit after dispatch.
+1. Open an app you use. While OpenChute is running, press **Ctrl + Alt + Space** to open the overlay with that window selected. You can also select a window in the overlay.
+2. Type a request and press **Enter** or choose **Send**. With the offline demo, try **point to Seven** in Calculator. Connect a model under **Settings** for free-form requests.
+3. Ask where a control is to see its highlight. When you request an edit or click, check the target and any replacement text before choosing **Apply once**.
 
-In builds from current source, press **Ctrl + Alt + Space** to bring up OpenChute while it’s running. Press the shortcut again with OpenChute in focus to minimize it.
+Use **Stop** or **Escape** to cancel. Windows may finish a click or edit after dispatch. Press the shortcut again to minimize the overlay.
 
 ## Connect a model
 
@@ -31,9 +31,9 @@ In builds from current source, press **Ctrl + Alt + Space** to bring up OpenChut
 | ChatGPT plan | Choose **Continue with ChatGPT** and review the permissions in your browser. Select **ChatGPT plan** and an eligible model in OpenChute. ChatGPT plan usage is subject to account, workspace, and model availability. |
 | Offline demo | Built-in mode for basic commands using Windows accessibility information. |
 
-Hold **Hold to talk** or focus it and hold **Space** to record. Grant first-use consent, then hold again to speak. OpenChute sends the recording for transcription using your saved OpenAI API key. Edit the transcript and choose **Ask** when ready. Windows voice typing (**Windows + H**) can dictate into the request box with either model connection.
+Choose **Voice** to record and **Send voice** when you finish. OpenChute transcribes the recording using your saved OpenAI API key and submits it to the selected connection. **Stop** or **Escape** discards an active recording. Windows voice typing (**Windows + H**) can dictate into the request box with either model connection.
 
-See [privacy and data handling](docs/privacy.md) and the [QA report](docs/qa.md) for scope and verification.
+See [privacy and data handling](docs/privacy.md) and the [QA report](docs/qa.md) for scope and verification. See the [session overlay design](docs/session-ux.md) for the current source build.
 
 ## Feedback and contributions
 

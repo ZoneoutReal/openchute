@@ -124,6 +124,41 @@ internal static class Native
         return foreground == target.Handle || pid == Environment.ProcessId;
     }
 
+    internal static void PositionOverlay(nint overlay, nint near)
+    {
+        const uint nearestMonitor = 2;
+        const uint keepSizeOrderAndFocus = 0x0001 | 0x0004 | 0x0010;
+        var monitor = MonitorFromWindow(near, nearestMonitor);
+        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+        if (!GetMonitorInfo(monitor, ref info) || !GetWindowRect(overlay, out var bounds))
+            return;
+
+        int gutter = (int)Math.Max(12, GetDpiForWindow(overlay) * 20 / 96);
+        SetWindowPos(overlay, 0, Math.Max(info.Work.Left, info.Work.Right - bounds.Width - gutter),
+            info.Work.Top + gutter, 0, 0, keepSizeOrderAndFocus);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MonitorInfo
+    {
+        internal int Size;
+        internal PixelBounds Monitor;
+        internal PixelBounds Work;
+        internal int Flags;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern nint MonitorFromWindow(nint window, uint flags);
+
+    [DllImport("user32.dll", EntryPoint = "GetMonitorInfoW")]
+    private static extern bool GetMonitorInfo(nint monitor, ref MonitorInfo info);
+
+    [DllImport("user32.dll")]
+    internal static extern bool GetWindowRect(nint window, out PixelBounds bounds);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetDpiForWindow(nint window);
+
     [DllImport("user32.dll")]
     internal static extern bool EnumWindows(EnumWindowProc callback, nint data);
     [DllImport("user32.dll")]

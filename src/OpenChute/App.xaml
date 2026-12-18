@@ -5,13 +5,67 @@
   <Application.Resources>
     <SolidColorBrush x:Key="Ink" Color="#152420" />
     <SolidColorBrush x:Key="Muted" Color="#425B52" />
-    <SolidColorBrush x:Key="Paper" Color="#F3F7F3" />
+    <SolidColorBrush x:Key="Paper" Color="#FAF8F2" />
     <SolidColorBrush x:Key="Line" Color="#CBD9D1" />
     <SolidColorBrush x:Key="Accent" Color="#126344" />
     <Style TargetType="Button">
-      <Setter Property="MinHeight" Value="33" />
+      <Setter Property="MinHeight" Value="30" />
       <Setter Property="Padding" Value="12,4" />
       <Setter Property="Margin" Value="0,0,8,0" />
+    </Style>
+    <Style x:Key="HeaderButton" TargetType="Button">
+      <Setter Property="MinWidth" Value="26" />
+      <Setter Property="Padding" Value="6,3" />
+      <Setter Property="Margin" Value="0,0,5,0" />
+      <Setter Property="Background" Value="#285044" />
+      <Setter Property="Foreground" Value="White" />
+      <Setter Property="BorderBrush" Value="#56766A" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Surface" CornerRadius="4" Padding="{TemplateBinding Padding}"
+                    Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True" />
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Surface" Property="Background" Value="#396557" />
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="Surface" Property="BorderBrush" Value="#F4BE9C" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="SendButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <Setter Property="Background" Value="#B24625" />
+      <Setter Property="Foreground" Value="White" />
+      <Setter Property="BorderBrush" Value="#B24625" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Surface" CornerRadius="4" Padding="{TemplateBinding Padding}"
+                    Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True" />
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Surface" Property="Background" Value="#92391E" />
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="Surface" Property="BorderBrush" Value="#193B30" />
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="Surface" Property="Opacity" Value="0.55" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
     </Style>
     <Style x:Key="FieldLabel" TargetType="TextBlock">
       <Setter Property="Foreground" Value="{StaticResource Ink}" />

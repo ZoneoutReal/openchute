@@ -1,8 +1,6 @@
 using System.Diagnostics;
 using System.IO;
-using System.Runtime.InteropServices;
 using System.Windows.Automation;
-using OpenChute.Core;
 
 namespace OpenChute.DesktopTests;
 
@@ -34,15 +32,15 @@ internal static class PackagedSmoke
                 ((SelectionItemPattern)entry.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
             }, token);
 
-            await AskAsync("point to Increment", AssistantMode.Guide);
+            await AskAsync("point to Increment");
             await WaitForStatusAsync("Here is the control.");
-            await AskAsync("click Increment", AssistantMode.Act);
+            await AskAsync("click Increment");
             await WaitForStatusAsync("Click this control.");
             await InvokeAsync("Apply once");
             await WaitForStatusAsync("Action applied.");
             await WaitAsync(() => Find(AutomationElement.FromHandle(target), "Count: 1"), "fixture count of one", token);
 
-            await AskAsync("type Text from packaged OpenChute", AssistantMode.Act);
+            await AskAsync("type Text from packaged OpenChute");
             await WaitForStatusAsync("Fill this text field.");
             await InvokeAsync("Apply once");
             await WaitForStatusAsync("Action applied.");
@@ -56,22 +54,9 @@ internal static class PackagedSmoke
 
             Console.WriteLine("PASS packaged OpenChute launched and exercised Guide, Act, approved click, and approved text edit.");
 
-            Task AskAsync(string request, AssistantMode mode) => OnAutomationThread(() =>
+            Task AskAsync(string request) => OnAutomationThread(() =>
             {
                 var root = AutomationElement.FromHandle(assistant);
-                var radio = FindById(root, mode == AssistantMode.Guide ? "GuideMode" : "ActMode", ControlType.RadioButton);
-                if (radio.TryGetCurrentPattern(SelectionItemPattern.Pattern, out var selection))
-                    ((SelectionItemPattern)selection).Select();
-                else
-                {
-                    radio.SetFocus();
-                    if (Native.GetForegroundWindow() != assistant || !radio.Current.HasKeyboardFocus)
-                        throw new InvalidOperationException($"Could not focus OpenChute’s {mode} radio button.");
-
-                    keybd_event(0x20, 0, 0, 0);
-                    keybd_event(0x20, 0, 2, 0);
-                }
-
                 var prompt = FindById(root, "PromptBox", ControlType.Edit);
                 ((ValuePattern)prompt.GetCurrentPattern(ValuePattern.Pattern)).SetValue(request);
                 var button = FindById(root, "AskButton", ControlType.Button);
@@ -133,9 +118,6 @@ internal static class PackagedSmoke
             new PropertyCondition(AutomationElement.AutomationIdProperty, id),
             new PropertyCondition(AutomationElement.ControlTypeProperty, type)))
         ?? throw new InvalidOperationException($"Control “{id}” was not available.");
-
-    [DllImport("user32.dll")]
-    private static extern void keybd_event(byte virtualKey, byte scanCode, uint flags, nuint additionalInfo);
 
     private static string GetValue(AutomationElement control) =>
         ((ValuePattern)control.GetCurrentPattern(ValuePattern.Pattern)).Current.Value;

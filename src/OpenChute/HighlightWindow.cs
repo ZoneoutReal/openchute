@@ -8,27 +8,55 @@ namespace OpenChute;
 
 internal sealed class HighlightWindow : Window
 {
+    private const uint NoActivateAndShow = 0x0010 | 0x0040;
+    private readonly Window callout;
+    private readonly TextBlock label = new()
+    {
+        Foreground = Brushes.White,
+        FontSize = 13,
+        FontWeight = FontWeights.SemiBold,
+        TextTrimming = TextTrimming.CharacterEllipsis,
+        MaxWidth = 235
+    };
+
     internal HighlightWindow()
     {
-        WindowStyle = WindowStyle.None;
-        ResizeMode = ResizeMode.NoResize;
-        AllowsTransparency = true;
-        ShowActivated = false;
-        ShowInTaskbar = false;
-        Topmost = true;
-        Focusable = false;
-        Background = Brushes.Transparent;
+        ConfigureOverlay(this);
         Content = new Border
         {
-            BorderBrush = new SolidColorBrush(Color.FromRgb(14, 112, 76)),
-            BorderThickness = new Thickness(4),
-            Background = new SolidColorBrush(Color.FromArgb(39, 59, 215, 150)),
+            BorderBrush = new SolidColorBrush(Color.FromRgb(176, 67, 34)),
+            BorderThickness = new Thickness(3),
+            Background = new SolidColorBrush(Color.FromArgb(35, 255, 137, 84)),
             CornerRadius = new CornerRadius(4)
         };
-
-        SourceInitialized += (_, _) =>
+        callout = new Window
         {
-            nint handle = new WindowInteropHelper(this).Handle;
+            SizeToContent = SizeToContent.WidthAndHeight,
+            Content = new Border
+            {
+                Background = new SolidColorBrush(Color.FromRgb(25, 59, 48)),
+                Padding = new Thickness(8, 4, 8, 4),
+                CornerRadius = new CornerRadius(4),
+                Child = label
+            }
+        };
+        ConfigureOverlay(callout);
+        Closed += (_, _) => callout.Close();
+    }
+
+    private static void ConfigureOverlay(Window window)
+    {
+        window.WindowStyle = WindowStyle.None;
+        window.ResizeMode = ResizeMode.NoResize;
+        window.AllowsTransparency = true;
+        window.ShowActivated = false;
+        window.ShowInTaskbar = false;
+        window.Topmost = true;
+        window.Focusable = false;
+        window.Background = Brushes.Transparent;
+        window.SourceInitialized += (_, _) =>
+        {
+            nint handle = new WindowInteropHelper(window).Handle;
             const int extendedStyle = -20;
             const int clickThrough = 0x20;
             const int noActivate = 0x08000000;
@@ -38,17 +66,43 @@ internal sealed class HighlightWindow : Window
         };
     }
 
-    internal void Position(PixelBounds window, FrameRectangle rect)
+    internal void Position(PixelBounds window, FrameRectangle rect, string? caption = null)
     {
         int x = window.Left + window.Width * rect.X / 1000;
         int y = window.Top + window.Height * rect.Y / 1000;
         int width = Math.Max(1, window.Width * rect.Width / 1000);
         int height = Math.Max(1, window.Height * rect.Height / 1000);
         nint handle = new WindowInteropHelper(this).EnsureHandle();
-        const uint noActivate = 0x0010;
-        const uint showWindow = 0x0040;
         if (!IsVisible)
             Show();
-        Native.SetWindowPos(handle, -1, x, y, width, height, noActivate | showWindow);
+        Native.SetWindowPos(handle, -1, x, y, width, height, NoActivateAndShow);
+
+        if (string.IsNullOrWhiteSpace(caption))
+        {
+            if (callout.IsVisible)
+                callout.Hide();
+            return;
+        }
+
+        if (label.Text != caption)
+            label.Text = caption;
+        nint note = new WindowInteropHelper(callout).EnsureHandle();
+        if (!callout.IsVisible)
+            callout.Show();
+        if (Native.GetWindowRect(note, out var noteBounds))
+        {
+            const int gap = 4;
+            int noteX = Math.Clamp(x, window.Left, Math.Max(window.Left, window.Right - noteBounds.Width));
+            int noteY = y - noteBounds.Height - gap;
+            if (noteY < window.Top)
+                noteY = Math.Min(y + height + gap, Math.Max(window.Top, window.Bottom - noteBounds.Height));
+            Native.SetWindowPos(note, -1, noteX, noteY, 0, 0, 0x0001 | NoActivateAndShow);
+        }
+    }
+
+    internal void HideMark()
+    {
+        callout.Hide();
+        Hide();
     }
 }

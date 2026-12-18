@@ -12,7 +12,8 @@ public sealed class OpenAiTests
     [Fact]
     public async Task SendsScopedInputAndUsesOnlyTheCompletedResult()
     {
-        var turn = new TurnRequest("Read this window", AssistantMode.Guide, "data:image/jpeg;base64,AAAA", []);
+        var turn = new TurnRequest("Open it", AssistantMode.Assist, "data:image/jpeg;base64,AAAA", [],
+            new ConversationTurn("Find the queue", "Queue details identified."));
         using var client = new HttpClient(new Transport(async (request, token) =>
         {
             Assert.Equal("https://api.openai.com/v1/responses", request.RequestUri!.AbsoluteUri);
@@ -20,8 +21,12 @@ public sealed class OpenAiTests
             using var data = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(token));
             Assert.True(data.RootElement.GetProperty("stream").GetBoolean());
             Assert.False(data.RootElement.GetProperty("store").GetBoolean());
-            Assert.Equal("data:image/jpeg;base64,AAAA", data.RootElement.GetProperty("input")[0]
-                .GetProperty("content")[1].GetProperty("image_url").GetString());
+            var content = data.RootElement.GetProperty("input")[0].GetProperty("content");
+            Assert.Equal("data:image/jpeg;base64,AAAA", content[1].GetProperty("image_url").GetString());
+            using var scopedInput = JsonDocument.Parse(content[0].GetProperty("text").GetString()!);
+            Assert.Equal("Open it", scopedInput.RootElement.GetProperty("request").GetString());
+            Assert.Equal("Assist", scopedInput.RootElement.GetProperty("mode").GetString());
+            Assert.Equal("Find the queue", scopedInput.RootElement.GetProperty("previous_turn").GetProperty("Request").GetString());
             Assert.Equal(JsonValueKind.False, data.RootElement.GetProperty("text").GetProperty("format")
                 .GetProperty("schema").GetProperty("additionalProperties").ValueKind);
             return StreamResponse("data: {\"type\":\"response.output_text.delta\",\"delta\":\"untrusted\"}\n\n" +
@@ -57,6 +62,7 @@ public sealed class OpenAiTests
     [Theory]
     [InlineData(HttpStatusCode.Unauthorized)]
     [InlineData(HttpStatusCode.Forbidden)]
+    [InlineData(HttpStatusCode.PaymentRequired)]
     [InlineData(HttpStatusCode.TooManyRequests)]
     public async Task ProviderErrorsDoNotLeakResponseBodies(HttpStatusCode status)
     {

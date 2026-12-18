@@ -69,6 +69,39 @@ public sealed class AssistantTests
     }
 
     [Fact]
+    public async Task AssistUsesOneComposerForGuidanceAndActions()
+    {
+        var assistant = new OfflineAssistant();
+        var guide = await assistant.ProposeAsync(Request("point to Seven", AssistantMode.Assist), CancellationToken.None);
+        var action = await assistant.ProposeAsync(Request("click Seven", AssistantMode.Assist), CancellationToken.None);
+        Assert.Equal("point", guide.Kind);
+        Assert.Equal("invoke", action.Kind);
+    }
+
+    [Fact]
+    public async Task OfflineAssistDoesNotGuessAmongEditableFields()
+    {
+        var request = Request("type hold", AssistantMode.Assist) with
+        {
+            Controls = [Notes, Notes with { Id = "3", Name = "Change ticket reference" }]
+        };
+        var result = await new OfflineAssistant().ProposeAsync(request, CancellationToken.None);
+        Assert.Equal("answer", result.Kind);
+        Assert.Null(result.ControlId);
+    }
+
+    [Fact]
+    public void GuideCanRenderAnArchitectureAnswerBeyondTheOldMessageLimit()
+    {
+        var request = Request("Review the proposed cutover", AssistantMode.Assist);
+        var proposal = new Proposal("answer", new string('a', 1859), null, null, null);
+        Assert.Same(proposal, proposal.Validate(request));
+        var error = Assert.Throws<InvalidDataException>(() =>
+            (proposal with { Message = new string('a', 6001) }).Validate(request));
+        Assert.Contains("too long", error.Message);
+    }
+
+    [Fact]
     public void GuideRejectsAnInvokeAndActRejectsUnknownControls()
     {
         var approval = new Proposal("invoke", "Click Seven", "1", null, null);

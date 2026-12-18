@@ -1,102 +1,149 @@
 <Window x:Class="OpenChute.MainWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    Title="OpenChute" Icon="Assets/OpenChute.ico" Width="575" Height="710" MinWidth="400" MinHeight="445"
-    FontFamily="Segoe UI" FontSize="14" Background="{StaticResource Paper}"
-    Foreground="{StaticResource Ink}" WindowStartupLocation="CenterScreen"
+    Title="OpenChute" Icon="Assets/OpenChute.ico" Width="448" MinWidth="320"
+    WindowStyle="None" ResizeMode="NoResize" SizeToContent="Height"
+    AllowsTransparency="True" Background="Transparent" Topmost="True"
+    FontFamily="Segoe UI" FontSize="13" Foreground="{StaticResource Ink}"
     PreviewKeyDown="WindowKeyDown">
-  <DockPanel LastChildFill="True">
-    <Border DockPanel.Dock="Top" Background="#193B30" Padding="24,18">
-      <Grid>
-        <Grid.ColumnDefinitions>
-          <ColumnDefinition Width="*" />
-          <ColumnDefinition Width="Auto" />
-        </Grid.ColumnDefinitions>
-        <DockPanel>
-          <Image DockPanel.Dock="Left" Source="Assets/OpenChute.png" Width="52" Height="52" Margin="0,0,12,0"
-              VerticalAlignment="Center" />
-          <StackPanel VerticalAlignment="Center">
-            <TextBlock Text="OpenChute" FontSize="27" FontWeight="SemiBold" Foreground="#F8FFF9" />
-            <TextBlock x:Name="ProviderStatus" Text="Offline demo" Foreground="#D2EADF" Margin="0,4,0,0" />
-          </StackPanel>
-        </DockPanel>
-        <Button Grid.Column="1" Content="_Stop" VerticalAlignment="Center"
-            Margin="0" Click="Stop_Click" AutomationProperties.HelpText="Cancel the request or clear the current proposal. Escape also stops." />
-      </Grid>
-    </Border>
-    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-      <StackPanel Margin="24,20,24,24">
-        <TextBlock Text="Window" Style="{StaticResource FieldLabel}" />
-        <DockPanel Margin="0,0,0,15">
-          <Button DockPanel.Dock="Right" Content="_Refresh" Click="Refresh_Click" Margin="8,0,0,0" />
-          <ComboBox x:Name="TargetPicker" MinHeight="33" AutomationProperties.Name="Target window"
-              SelectionChanged="ContextChanged" />
-        </DockPanel>
-        <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
-          <RadioButton x:Name="GuideMode" Content="_Guide" IsChecked="True" Checked="ContextChanged"
-              AutomationProperties.HelpText="Point to a control and explain what to do." Margin="0,0,22,0" />
-          <RadioButton x:Name="ActMode" Content="Ac_t" Checked="ContextChanged"
-              AutomationProperties.HelpText="Review and approve one click or text edit." />
-        </StackPanel>
-        <TextBlock Text="Request" Style="{StaticResource FieldLabel}" />
-        <TextBox x:Name="PromptBox" AutomationProperties.Name="Request" MinHeight="84" MaxHeight="150"
-            TextWrapping="Wrap" AcceptsReturn="True" MaxLength="4000" VerticalScrollBarVisibility="Auto"
-            Padding="10,8" BorderBrush="{StaticResource Line}" />
-        <WrapPanel Margin="0,10,0,14">
-          <Button x:Name="AskButton" Content="_Ask" Click="Ask_Click" FontWeight="SemiBold" />
-          <Button x:Name="TalkButton" Content="Hold to talk" Click="TalkAlternate_Click"
-              PreviewMouseLeftButtonDown="TalkDown" PreviewMouseLeftButtonUp="TalkUp"
-              LostMouseCapture="TalkCaptureLost" PreviewKeyDown="TalkKeyDown" PreviewKeyUp="TalkKeyUp"
-              AutomationProperties.HelpText="Hold the mouse button or Space to record. Voice transcription requires an OpenAI API key." />
-        </WrapPanel>
-        <Border Padding="14" BorderBrush="{StaticResource Line}" BorderThickness="1" Background="White" CornerRadius="6">
-          <StackPanel>
-            <TextBlock x:Name="StatusText" Text="Select a window. Try “point to Seven” in Calculator."
-                TextWrapping="Wrap" Foreground="{StaticResource Ink}" AutomationProperties.LiveSetting="Polite" />
-            <Image x:Name="SnapshotImage" Visibility="Collapsed" MaxHeight="205" Stretch="Uniform"
-                HorizontalAlignment="Left" Margin="0,10,0,0" AutomationProperties.Name="Snapshot used for the current request" />
-            <StackPanel x:Name="ReviewPanel" Visibility="Collapsed" Margin="0,12,0,0">
-              <TextBlock x:Name="ReviewTarget" TextWrapping="Wrap" FontWeight="SemiBold" />
-              <TextBlock x:Name="ReviewValue" TextWrapping="Wrap" Margin="0,6,0,0" />
-              <TextBox x:Name="ReplacementPreview" IsReadOnly="True" Visibility="Collapsed"
-                  TextWrapping="Wrap" MaxHeight="120" VerticalScrollBarVisibility="Auto"
-                  Margin="0,6,0,0" AutomationProperties.Name="Exact replacement text" />
-              <WrapPanel Margin="0,10,0,0">
-                <Button Content="A_pply once" Click="Approve_Click" />
-                <Button Content="_Dismiss" Click="Stop_Click" />
-              </WrapPanel>
+  <Border Background="{StaticResource Paper}" BorderBrush="#396255" BorderThickness="1" CornerRadius="12">
+    <DockPanel>
+      <Border DockPanel.Dock="Top" Background="#193B30" CornerRadius="11,11,0,0" Padding="12,8">
+        <Grid>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
+          </Grid.ColumnDefinitions>
+          <Border Background="Transparent" MouseLeftButtonDown="DragHeader"
+                  AutomationProperties.Name="OpenChute title">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+              <Image Source="Assets/OpenChute.png" Width="25" Height="25" Margin="0,0,8,0" />
+              <TextBlock Text="OpenChute" Foreground="White" FontWeight="SemiBold" FontSize="14"
+                         VerticalAlignment="Center" />
+              <TextBlock x:Name="SessionState" Foreground="#D2EADF" Margin="10,0,0,0"
+                         VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
             </StackPanel>
+          </Border>
+          <StackPanel Grid.Column="1" Orientation="Horizontal">
+            <Button Content="_Stop" Click="Stop_Click" Style="{StaticResource HeaderButton}"
+                    AutomationProperties.HelpText="Stop the current request or recording. Escape also stops." />
+            <Button Content="⚙" Click="ToggleSettings_Click" Style="{StaticResource HeaderButton}"
+                    AutomationProperties.Name="Settings" ToolTip="Settings" />
+            <Button Content="×" Click="Minimize_Click" Style="{StaticResource HeaderButton}" Margin="0"
+                    AutomationProperties.Name="Minimize" ToolTip="Minimize" />
           </StackPanel>
-        </Border>
-        <Expander Header="Model and sign-in" Margin="0,19,0,0" Padding="0,11,0,0">
-          <StackPanel>
-            <TextBlock Text="Model connection" Style="{StaticResource FieldLabel}" />
+        </Grid>
+      </Border>
+
+      <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="12,10,12,12">
+          <DockPanel Margin="0,0,0,8" LastChildFill="True">
+            <TextBlock DockPanel.Dock="Left" Text="Window" Margin="0,0,8,0" VerticalAlignment="Center"
+                       Foreground="{StaticResource Muted}" />
+            <Button DockPanel.Dock="Right" Content="↻" Click="Refresh_Click" Margin="6,0,0,0"
+                    AutomationProperties.Name="Refresh windows" ToolTip="Refresh windows" />
+            <ComboBox x:Name="TargetPicker" MinHeight="30" AutomationProperties.Name="Target window"
+                      DropDownOpened="TargetPicker_DropDownOpened" SelectionChanged="ContextChanged" />
+          </DockPanel>
+
+          <Border BorderThickness="1" BorderBrush="{StaticResource Line}" CornerRadius="7" Background="White"
+                  Padding="6,4" Margin="0,0,0,1">
+            <Grid>
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <Grid Margin="2,0,6,0" VerticalAlignment="Center">
+                <TextBlock Text="Ask about this window…" IsHitTestVisible="False" Margin="6,5"
+                           Foreground="{StaticResource Muted}">
+                  <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                      <Setter Property="Visibility" Value="Collapsed" />
+                      <Style.Triggers>
+                        <DataTrigger Binding="{Binding Text, ElementName=PromptBox}" Value="">
+                          <Setter Property="Visibility" Value="Visible" />
+                        </DataTrigger>
+                      </Style.Triggers>
+                    </Style>
+                  </TextBlock.Style>
+                </TextBlock>
+                <TextBox x:Name="PromptBox" AutomationProperties.Name="Request" MinHeight="30" MaxHeight="100"
+                         TextWrapping="Wrap" AcceptsReturn="True" MaxLength="4000" VerticalScrollBarVisibility="Auto"
+                         Padding="5,4" BorderThickness="0" Background="Transparent"
+                         AutomationProperties.HelpText="Enter sends the request. Shift+Enter adds a new line." />
+              </Grid>
+              <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Bottom">
+                <Button x:Name="TalkButton" Content="Voice" Click="Voice_Click"
+                        AutomationProperties.HelpText="Start recording. Choose Send voice to finish. Voice uses your saved API key." />
+                <Button x:Name="AskButton" Content="_Send" Margin="0" Click="Ask_Click"
+                        Style="{StaticResource SendButton}" />
+              </StackPanel>
+            </Grid>
+          </Border>
+
+          <Border x:Name="FeedbackPanel" Visibility="Collapsed" Margin="0,9,0,0" Background="White"
+                  BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="7" Padding="10,8">
+            <StackPanel>
+              <ScrollViewer x:Name="ResponseScroll" MaxHeight="220" VerticalScrollBarVisibility="Auto">
+                <TextBlock x:Name="StatusText" TextWrapping="Wrap" LineHeight="20"
+                           AutomationProperties.LiveSetting="Polite" />
+              </ScrollViewer>
+
+              <StackPanel x:Name="ReviewPanel" Visibility="Collapsed" Margin="0,8,0,0">
+                <Border Background="#FFF2EB" Padding="8" CornerRadius="5">
+                  <StackPanel>
+                    <TextBlock x:Name="ReviewTarget" TextWrapping="Wrap" FontWeight="SemiBold" />
+                    <TextBlock x:Name="ReviewValue" TextWrapping="Wrap" Margin="0,4,0,0" />
+                    <TextBox x:Name="ReplacementPreview" IsReadOnly="True" Visibility="Collapsed" Margin="0,6,0,0"
+                             TextWrapping="Wrap" MaxHeight="110" VerticalScrollBarVisibility="Auto"
+                             AutomationProperties.Name="Exact replacement text" />
+                  </StackPanel>
+                </Border>
+                <WrapPanel Margin="0,6,0,0">
+                  <Button Content="A_pply once" Click="Approve_Click" Style="{StaticResource SendButton}" />
+                  <Button Content="_Dismiss" Click="Stop_Click" />
+                </WrapPanel>
+              </StackPanel>
+
+              <WrapPanel x:Name="AnswerTools" Visibility="Collapsed" Margin="0,6,0,0">
+                <Button Content="_Copy answer" Click="CopyAnswer_Click" />
+              </WrapPanel>
+              <Expander x:Name="SnapshotPanel" Header="Window image" Visibility="Collapsed" Margin="0,6,0,0">
+                <Image x:Name="SnapshotImage" MaxHeight="190" Stretch="Uniform" HorizontalAlignment="Left"
+                       AutomationProperties.Name="Snapshot used for the current request" />
+              </Expander>
+            </StackPanel>
+          </Border>
+
+          <StackPanel x:Name="SettingsPanel" Visibility="Collapsed" Margin="0,11,0,0">
+            <Separator Margin="0,0,0,8" />
+            <TextBlock Text="Connection" Style="{StaticResource FieldLabel}" />
             <ComboBox x:Name="ProviderPicker" AutomationProperties.Name="Model connection"
-                SelectedIndex="0" SelectionChanged="ContextChanged" Margin="0,0,0,10">
+                      SelectedIndex="0" SelectionChanged="ContextChanged" Margin="0,0,0,8">
               <ComboBoxItem Content="Offline demo" />
               <ComboBoxItem Content="OpenAI API key" />
               <ComboBoxItem Content="ChatGPT plan" />
             </ComboBox>
+            <TextBlock x:Name="ProviderStatus" Foreground="{StaticResource Muted}" Margin="0,0,0,9" />
             <TextBlock Text="OpenAI API key" Style="{StaticResource FieldLabel}" />
-            <PasswordBox x:Name="ApiKeyInput" AutomationProperties.Name="OpenAI API key" MaxLength="512" Padding="7" />
-            <WrapPanel Margin="0,7,0,12">
+            <PasswordBox x:Name="ApiKeyInput" AutomationProperties.Name="OpenAI API key" MaxLength="512" Padding="5" />
+            <WrapPanel Margin="0,5,0,8">
               <Button Content="Save _key" Click="SaveKey_Click" />
               <Button Content="Clear ke_y" Click="ClearKey_Click" />
             </WrapPanel>
             <TextBlock Text="API model" Style="{StaticResource FieldLabel}" />
             <TextBox x:Name="ApiModelInput" Text="gpt-6.2-sol" AutomationProperties.Name="OpenAI API model"
-                MaxLength="120" TextChanged="ContextChanged" Padding="7" Margin="0,0,0,12" />
-            <WrapPanel Margin="0,0,0,8">
+                     MaxLength="120" TextChanged="ContextChanged" Padding="5" Margin="0,0,0,8" />
+            <WrapPanel Margin="0,0,0,6">
               <Button Content="Continue with _ChatGPT" Click="Connect_Click" />
               <Button Content="Sign _out" Click="SignOut_Click" />
             </WrapPanel>
             <ComboBox x:Name="ChatGptModels" DisplayMemberPath="DisplayName"
-                AutomationProperties.Name="ChatGPT model" SelectionChanged="ContextChanged" />
-            <TextBlock x:Name="AccountStatus" Text="ChatGPT is disconnected." TextWrapping="Wrap"
-                Foreground="{StaticResource Muted}" Margin="0,7,0,0" />
+                      AutomationProperties.Name="ChatGPT model" SelectionChanged="ContextChanged" />
+            <TextBlock x:Name="AccountStatus" TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,5,0,0" />
           </StackPanel>
-        </Expander>
-      </StackPanel>
-    </ScrollViewer>
-  </DockPanel>
+        </StackPanel>
+      </ScrollViewer>
+    </DockPanel>
+  </Border>
 </Window>
