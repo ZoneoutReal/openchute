@@ -12,6 +12,12 @@ internal sealed record DesktopWindow(nint Handle, int ProcessId, long ProcessSta
     internal bool TryGetBounds(out PixelBounds bounds) =>
         Native.TryBounds(Handle, out bounds) && Native.IsCurrent(this);
 
+    internal DesktopWindow WithOwnedHandle(nint handle) => this with
+    {
+        Handle = handle,
+        Title = Native.Title(handle)
+    };
+
     internal static IReadOnlyList<DesktopWindow> Enumerate()
     {
         var windows = new List<DesktopWindow>();
@@ -100,8 +106,96 @@ internal static class Native
         bounds = default;
         return window != 0 && IsWindowVisible(window) && !IsIconic(window) &&
             (DwmGetWindowAttribute(window, DwmaCloaked, out int cloaked, sizeof(int)) != 0 || cloaked == 0) &&
-            DwmGetWindowAttribute(window, DwmaExtendedFrameBounds, out bounds, Marshal.SizeOf<PixelBounds>()) == 0 &&
+            (DwmGetWindowAttribute(window, DwmaExtendedFrameBounds, out bounds, Marshal.SizeOf<PixelBounds>()) == 0 ||
+                GetWindowRect(window, out bounds)) &&
             bounds.Width > 4 && bounds.Height > 4;
+    }
+
+    // Owner links, rather than process membership alone, keep another document in the
+    // same application outside the current window's authorization.
+    internal static bool IsOwnedWindow(DesktopWindow owner, nint handle)
+    {
+        if (handle == 0 || handle == owner.Handle)
+            return false;
+        GetWindowThreadProcessId(handle, out int pid);
+        if (pid != owner.ProcessId)
+            return false;
+        for (int depth = 0; depth < 16 && handle != 0; depth++)
+        {
+            handle = GetWindow(handle, 4); // GW_OWNER
+            if (handle == owner.Handle)
+                return true;
+        }
+        return false;
+    }
+
+    internal static bool BelongsToWindow(DesktopWindow owner, nint handle) =>
+        handle == owner.Handle || IsOwnedWindow(owner, handle);
+
+    internal static nint RootOwner(nint handle)
+    {
+        GetWindowThreadProcessId(handle, out int pid);
+        for (int depth = 0; depth < 16; depth++)
+        {
+            nint owner = GetWindow(handle, 4);
+            if (owner == 0)
+                break;
+            GetWindowThreadProcessId(owner, out int ownerPid);
+            if (ownerPid != pid)
+                break;
+            handle = owner;
+        }
+        return handle;
+    }
+
+    internal static string WindowClass(nint window)
+    {
+        var name = new StringBuilder(256);
+        GetClassName(window, name, name.Capacity);
+        return name.ToString();
+    }
+
+    internal static DesktopWindow ActiveSurface(DesktopWindow owner)
+    {
+        nint foreground = GetForegroundWindow();
+        if (IsOwnedWindow(owner, foreground) && TryBounds(foreground, out _))
+            return owner.WithOwnedHandle(foreground);
+
+        nint popup = GetLastActivePopup(owner.Handle);
+        if (IsOwnedWindow(owner, popup) && TryBounds(popup, out var popupBounds) &&
+            IsWindowEnabled(popup) && IsInteractivePopup(popup, popupBounds))
+            return owner.WithOwnedHandle(popup);
+
+        // Some Office palettes are non-activating, so the owner remains foreground.
+        // Restrict fallback selection to transient, owned menu/frame classes.
+        nint palette = 0;
+        EnumWindows((window, unused) =>
+        {
+            if (!IsOwnedWindow(owner, window) || !TryBounds(window, out var bounds) || !IsWindowEnabled(window))
+                return true;
+            if (WindowClass(window) is not ("SALTMPSUBFRAME" or "#32768") || !IsInteractivePopup(window, bounds))
+                return true;
+            palette = window;
+            return false;
+        }, 0);
+        return palette == 0 ? owner : owner.WithOwnedHandle(palette);
+    }
+
+    private static bool IsInteractivePopup(nint window, PixelBounds bounds)
+    {
+        // VCL uses the same temporary-frame class for small tooltips and interactive palettes.
+        return WindowClass(window) != "SALTMPSUBFRAME" || bounds.Height >= 48;
+    }
+
+    internal static bool IsActiveInputSurface(DesktopWindow target)
+    {
+        nint foreground = GetForegroundWindow();
+        if (foreground == target.Handle)
+            return true;
+        nint root = RootOwner(target.Handle);
+        if (root == target.Handle || foreground != root)
+            return false;
+        return ActiveSurface(target.WithOwnedHandle(root)).Handle == target.Handle;
     }
 
     internal static HashSet<int> WindowProcesses(DesktopWindow target)
@@ -121,7 +215,7 @@ internal static class Native
     {
         nint foreground = GetForegroundWindow();
         GetWindowThreadProcessId(foreground, out int pid);
-        return foreground == target.Handle || pid == Environment.ProcessId;
+        return pid == Environment.ProcessId || BelongsToWindow(target, foreground) || IsActiveInputSurface(target);
     }
 
     internal static void PositionOverlay(nint overlay, nint near, string position = "Center")
@@ -186,6 +280,9 @@ internal static class Native
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern int GetWindowText(nint window, StringBuilder text, int maxCount);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetClassName(nint window, StringBuilder name, int maxCount);
 
     [DllImport("user32.dll")]
     internal static extern uint GetWindowThreadProcessId(nint window, out int processId);

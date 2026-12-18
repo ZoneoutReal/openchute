@@ -65,7 +65,7 @@ internal static class WindowAutomation
         Proposal proposal, Func<bool> claim, CancellationToken token)
     {
         if (!target.TryGetBounds(out var bounds) || bounds != oldBounds || Native.Title(target.Handle) != oldTitle ||
-            !Native.IsExpectedForeground(target) || !Native.IsWindowEnabled(target.Handle))
+            !Native.IsActiveInputSurface(target) || !Native.IsWindowEnabled(target.Handle))
             return false;
 
         nint popup = Native.GetLastActivePopup(target.Handle);
@@ -159,7 +159,7 @@ internal static class WindowAutomation
         bool allowed = !RestrictedProcesses.Contains(target.ProcessName);
         bool inside = pixels.Left >= bounds.Left && pixels.Right <= bounds.Right &&
             pixels.Top >= bounds.Top && pixels.Bottom <= bounds.Bottom;
-        bool canInvoke = allowed && inside && state.ControlType == ControlType.Button &&
+        bool canInvoke = allowed && inside && (state.ControlType == ControlType.Button || state.ControlType == ControlType.MenuItem) &&
             name.Length > 0 && element.TryGetCurrentPattern(InvokePattern.Pattern, out _);
         string? fingerprint = null;
         if (allowed && inside && state.ControlType == ControlType.Edit &&

@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 
 namespace OpenChute.Core;
 
@@ -37,7 +38,7 @@ public static class DesktopKeys
         "Home", "End", "Enter", "Escape", "Ctrl+A", "Ctrl+C", "Ctrl+F", "Ctrl+Z",
         "Backspace", "Space", "F2", "Shift+Home", "Shift+End", "Shift+Left", "Shift+Right",
         "Shift+Up", "Shift+Down", "Ctrl+Home", "Ctrl+End", "Ctrl+Shift+Home", "Ctrl+Shift+End",
-        "Ctrl+B", "Ctrl+I", "Ctrl+U", "Ctrl+S", "Ctrl+D", "Ctrl+V"
+        "Ctrl+B", "Ctrl+I", "Ctrl+U", "Ctrl+S", "Ctrl+D", "Ctrl+V", "Ctrl+M", "Ctrl+Enter"
     };
 
     public static bool IsAllowed(string key) => Supported.Contains(key);
@@ -57,7 +58,16 @@ public static class ActionApproval
     private static readonly string[] NavigationWords =
         ["view", "details", "next", "previous", "back", "expand", "collapse", "filter", "search", "tab", "browse"];
 
-    public static ApprovalRequirement Classify(Proposal proposal, string? targetLabel, bool automatic)
+    private static readonly HashSet<string> OfficeControls = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Background Color", "Fill Color", "Font Color", "No Fill", "Chart", "Insert Chart", "Chart Type",
+        "Data Range", "Data Series", "Chart Elements", "Column", "Bar", "Line", "Pie", "Area", "New Slide",
+        "Insert Slide", "Bold", "Italic", "Underline"
+    };
+    private static readonly Regex PaletteColor = new(@"^(?:(?:Light|Dark|Pale) )?(?:Red|Orange|Yellow|Green|Blue|Purple|Gray|Grey|Black|White|Cyan|Magenta|Brown)(?: \d{1,2})?$",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    public static ApprovalRequirement Classify(Proposal proposal, string? targetLabel, bool automatic, bool localOffice = false)
     {
         string label = targetLabel ?? "";
         if (Contains(label, CredentialWords))
@@ -66,6 +76,10 @@ public static class ActionApproval
             return ApprovalRequirement.Automatic;
         if (!automatic || Contains(label, ConsequentialWords))
             return ApprovalRequirement.Review;
+
+        if (localOffice && (proposal.Kind is "click" or "invoke") &&
+            (OfficeControls.Contains(label) || PaletteColor.IsMatch(label)))
+            return ApprovalRequirement.Automatic;
 
         return proposal.Kind switch
         {

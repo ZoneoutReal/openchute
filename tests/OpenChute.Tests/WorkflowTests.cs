@@ -31,6 +31,19 @@ public sealed class WorkflowTests
     }
 
     [Fact]
+    public void OfficePaletteAndChartActionsRespectAppScopeAndUserPreferences()
+    {
+        var click = new Proposal("click", "Choose color", "1", null, null, true);
+        Assert.Equal(ApprovalRequirement.Automatic, ActionApproval.Classify(click, "Light Red 2", true, true));
+        Assert.Equal(ApprovalRequirement.Automatic, ActionApproval.Classify(click, "Insert Chart", true, true));
+        Assert.Equal(ApprovalRequirement.Review, ActionApproval.Classify(click, "Light Red 2", true));
+        Assert.Equal(ApprovalRequirement.Review, ActionApproval.Classify(click, "Light Red 2", false, true));
+        Assert.Equal(ApprovalRequirement.Review, ActionApproval.Classify(click, "Submit", true, true));
+        Assert.Equal(ApprovalRequirement.Blocked, ActionApproval.Classify(click, "Password", true, true));
+        Assert.True(DesktopKeys.IsAllowed("Ctrl+M"));
+    }
+
+    [Fact]
     public void EachStepCanDispatchOnceAndInterruptInvalidatesAllPendingSteps()
     {
         var gate = new TurnGate();

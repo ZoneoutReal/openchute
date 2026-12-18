@@ -44,6 +44,8 @@ public partial class MainWindow : Window
     private Microphone? microphone;
     private DesktopWindow? monitoredTarget;
     private PixelBounds? monitoredBounds;
+    private DesktopWindow? visualSurface;
+    private PixelBounds? visualSurfaceBounds;
     private FrameRectangle? highlightBounds;
     private string? highlightLabel;
     private string? replyNote;
@@ -128,7 +130,7 @@ public partial class MainWindow : Window
         Native.GetWindowThreadProcessId(foreground, out int pid);
         if (pid != Environment.ProcessId && pid != 0)
             lastExternalForeground = foreground;
-        RefreshWindows(lastExternalForeground, activeOnly: lastExternalForeground != 0);
+        RefreshWindows(Native.RootOwner(lastExternalForeground), activeOnly: lastExternalForeground != 0);
         WindowState = WindowState.Normal;
         PositionIndicator();
     }
@@ -165,7 +167,8 @@ public partial class MainWindow : Window
         {
             Native.GetWindowThreadProcessId(Native.GetForegroundWindow(), out int pid);
             if (pid == Environment.ProcessId)
-                Native.SetForegroundWindow(target.Handle);
+                Native.SetForegroundWindow(Native.BelongsToWindow(target, lastExternalForeground) &&
+                    Native.TryBounds(lastExternalForeground, out _) ? lastExternalForeground : target.Handle);
         }
     }
 
@@ -431,7 +434,7 @@ public partial class MainWindow : Window
         lastExternalForeground = window;
         if (switchingApp)
             return;
-        if (monitoredTarget is not { } target || window == target.Handle)
+        if (monitoredTarget is not { } target || Native.BelongsToWindow(target, window))
             return;
 
         if (HasContinuousVoice && voiceSession && work is null && review is null &&
@@ -486,6 +489,22 @@ public partial class MainWindow : Window
             return;
         }
 
+        // A successful menu selection may close its owned surface. Hide stale marks
+        // while the next workflow observation moves back to the document.
+        if (visualSurface is { } surface && visualSurfaceBounds is { } surfaceBounds)
+        {
+            if (surface.TryGetBounds(out var measured) && measured == surfaceBounds &&
+                Native.ActiveSurface(target).Handle == surface.Handle)
+                bounds = surfaceBounds;
+            else
+            {
+                if (highlight.IsShowing) highlight.HideMark();
+                if (drawings.IsVisible) drawings.Hide();
+                if (conversation.IsVisible) conversation.Hide();
+                return;
+            }
+        }
+
         if (highlightBounds is { } rect && CanShowHighlight(target) && WindowState != WindowState.Minimized)
             highlight.Position(bounds, rect, highlightLabel);
         else if (replyNote is { } note && CanShowHighlight(target) && WindowState != WindowState.Minimized)
@@ -505,8 +524,8 @@ public partial class MainWindow : Window
     }
 
     private bool CanShowHighlight(DesktopWindow target) =>
-        Native.GetForegroundWindow() == target.Handle ||
-        (IsActive && lastExternalForeground == target.Handle);
+        Native.BelongsToWindow(target, Native.GetForegroundWindow()) ||
+        (IsActive && Native.BelongsToWindow(target, lastExternalForeground));
 
     private sealed record Operation(long Turn, CancellationTokenSource Source)
     {
@@ -561,6 +580,8 @@ public partial class MainWindow : Window
     {
         monitoredTarget = null;
         monitoredBounds = null;
+        visualSurface = null;
+        visualSurfaceBounds = null;
         ClearReview();
         SnapshotImage.Source = null;
         SnapshotPanel.Visibility = Visibility.Collapsed;

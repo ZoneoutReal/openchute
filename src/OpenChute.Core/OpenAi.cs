@@ -30,7 +30,11 @@ public sealed class OpenAiAssistant(HttpClient client, string credential, string
         fails, do not repeat it automatically. Ask for clarification when needed.
         The first image is the active window. When previous_window is present, the second image
         and its control labels are the most recent observation of the prior authorized window.
-        Use that evidence for cross-app work. Only the active window permits actions. Avoid
+        Use that evidence for cross-app work and for the parent window of an owned dialog.
+        If a menu, palette or wizard is the active surface, use its visible controls to
+        complete or dismiss it before returning to the parent window. Use Ctrl+M to add
+        a slide in a presentation editor and observe its placeholders before editing.
+        Only the active surface permits actions. Avoid
         switching back to inspect facts already available in the prior observation and steps.
         When the user asks for a read-only assessment, answer in the current app and switch apps
         only when additional evidence is needed. Do not preemptively edit or transfer information.

@@ -6,7 +6,7 @@ namespace OpenChute;
 
 public partial class MainWindow
 {
-    private const int MaximumSteps = 32;
+    private const int MaximumSteps = 64;
 
     private bool EnsureSessionConsent(DesktopWindow target, bool voice)
     {
@@ -84,7 +84,7 @@ public partial class MainWindow
         }
 
         bool preserveVoice = voiceSession && (fromVoice || HasContinuousVoice);
-        var operation = StartOperation(240, preserveVoice);
+        var operation = StartOperation(480, preserveVoice);
         ShowPanel(Panel.None);
         monitoredTarget = target;
         SetPhase("Thinking");
@@ -113,38 +113,68 @@ public partial class MainWindow
                 takeover.Start();
             var steps = new List<StepResult>();
             PriorWindowObservation? priorWindow = null;
+            PriorWindowObservation? lastObservation = null;
+            nint lastSurface = 0;
             bool officeFocusEstablished = false;
             uint? copiedClipboardSequence = null;
             for (int index = 0; index < MaximumSteps; index++)
             {
                 operation.Token.ThrowIfCancellationRequested();
-                target = (TargetPicker.SelectedItem as DesktopWindow) ?? target;
-                if (!target.TryGetBounds(out var bounds) || !Native.IsExpectedForeground(target))
+                var owner = (TargetPicker.SelectedItem as DesktopWindow) ?? target;
+                if (!owner.TryGetBounds(out var ownerBounds) || !Native.IsExpectedForeground(owner))
                     throw new InvalidOperationException("Focus an authorized window and try again.");
-                monitoredTarget = target;
-                monitoredBounds = bounds;
-                string title = Native.Title(target.Handle);
+                target = Native.ActiveSurface(owner);
+                if (!target.TryGetBounds(out var bounds))
+                    throw new InvalidOperationException("The current app surface is no longer visible.");
+                monitoredTarget = owner;
+                monitoredBounds = ownerBounds;
+                visualSurface = target;
+                visualSurfaceBounds = bounds;
+                string rawTitle = Native.Title(target.Handle);
+                string title = target.Handle == owner.Handle ? rawTitle :
+                    owner.Title + " · " + (rawTitle.Length > 0 ? rawTitle : Native.WindowClass(target.Handle));
                 SetPhase("Thinking");
 
-                var observation = await WindowObservation.ReadAsync(target, bounds, workflow, operation.Token,
-                    steps.Count == 0 ? LatestFrame(target, bounds) : null);
-                if (!Gate.IsCurrent(operation.Turn) || !SameWindow(target, bounds, title))
+                WindowObservation observation;
+                try
+                {
+                    observation = await WindowObservation.ReadAsync(target, bounds, workflow, operation.Token,
+                        steps.Count == 0 && target.Handle == owner.Handle ? LatestFrame(target, bounds) : null);
+                }
+                catch (Exception error) when (error is not OperationCanceledException &&
+                    Gate.IsCurrent(operation.Turn) && Native.IsExpectedForeground(owner) &&
+                    !SameWindow(owner, target, bounds, rawTitle))
+                {
+                    // Native wizards can appear asynchronously after an action. Discard
+                    // the observation of the previous surface and inspect the new one.
+                    continue;
+                }
+                if (!Gate.IsCurrent(operation.Turn))
                     return;
+                if (!SameWindow(owner, target, bounds, rawTitle))
+                    continue;
 
                 var choices = session.DesktopAuthorized ? session.Choices()
                     : new Dictionary<string, DesktopWindow>();
                 string? image = observation.Frame?.Encode();
                 var controls = observation.Controls.Select(item => item.Control).ToArray();
+                if (lastSurface != 0 && lastSurface != target.Handle)
+                {
+                    priorWindow = lastObservation;
+                    officeFocusEstablished = false;
+                }
+                lastSurface = target.Handle;
+                lastObservation = new(title, controls, image);
                 var turn = new TurnRequest(prompt, AssistantMode.Assist, image,
                     controls, session.PreviousTurn,
                     workflow, steps.ToArray(), choices.Select(pair => new WindowChoice(pair.Key, pair.Value.Title, pair.Value.ProcessName)).ToArray(),
-                    session.DesktopAuthorized ? DesktopApps.Choices() : [], CombinedHistory(target),
+                    session.DesktopAuthorized ? DesktopApps.Choices() : [], CombinedHistory(owner),
                     Preferences.CustomInstructions, title, Preferences.ReasoningEffort, priorWindow);
 
                 Status("Observing the current window.");
                 void OnAnswerText(string text)
                 {
-                    if (!Gate.IsCurrent(operation.Turn) || !SameWindow(target, bounds, title))
+                    if (!Gate.IsCurrent(operation.Turn) || !SameWindow(owner, target, bounds, rawTitle))
                         return;
                     conversation.UpdateReply(text, streaming: true);
                     SetPhase("Replying");
@@ -154,8 +184,13 @@ public partial class MainWindow
                 Proposal proposal = (assistant is OpenAiAssistant cloud
                     ? await cloud.ProposeAsync(turn, operation.Token, OnAnswerText)
                     : await assistant.ProposeAsync(turn, operation.Token)).Validate(turn);
-                if (!Gate.IsCurrent(operation.Turn) || !SameWindow(target, bounds, title))
+                if (!Gate.IsCurrent(operation.Turn))
                     return;
+                if (!SameWindow(owner, target, bounds, rawTitle))
+                {
+                    conversation.Clear();
+                    continue;
+                }
 
                 if (observation.Frame is { } frame)
                 {
@@ -173,7 +208,7 @@ public partial class MainWindow
                         continue;
                     }
 
-                    RememberExchange(target, prompt, proposal.Message);
+                    RememberExchange(owner, prompt, proposal.Message);
                     SetPhase("Done");
                     completed = true;
                     break;
@@ -184,7 +219,8 @@ public partial class MainWindow
                 if (WindowAutomation.IsRestricted(target))
                     throw new InvalidOperationException("This window is available for guidance only.");
 
-                var approval = ActionApproval.Classify(proposal, label, workflow && Preferences.AutomaticActions);
+                var approval = ActionApproval.Classify(proposal, label, workflow && Preferences.AutomaticActions,
+                    owner.ProcessName.Equals("soffice.bin", StringComparison.OrdinalIgnoreCase));
                 if (approval == ApprovalRequirement.Blocked)
                     throw new InvalidOperationException("The selected control contains sensitive credentials.");
 
@@ -206,7 +242,7 @@ public partial class MainWindow
                         return;
                 }
 
-                if (!SameWindow(target, bounds, title))
+                if (!SameWindow(owner, target, bounds, rawTitle))
                     throw new InvalidOperationException("The target changed while waiting for approval.");
 
                 SetPhase("Working");
@@ -218,10 +254,11 @@ public partial class MainWindow
                     throw new InvalidOperationException("Windows could not monitor input takeover.");
                 bool Claim() => !operation.Token.IsCancellationRequested &&
                     (!paste || copiedClipboardSequence == DesktopInput.GetClipboardSequenceNumber()) &&
+                    SameWindow(owner, target, bounds, rawTitle) &&
                     Gate.TryDispatch(operation.Turn, index);
 
                 uint clipboardBefore = copy ? DesktopInput.GetClipboardSequenceNumber() : 0;
-                var task = DispatchStepAsync(target, bounds, title, observation, control, proposal, choices, Claim,
+                var task = DispatchStepAsync(target, bounds, rawTitle, observation, control, proposal, choices, Claim,
                     operation.Token, officeFocusEstablished);
                 dispatch = task;
                 bool applied;
@@ -252,7 +289,7 @@ public partial class MainWindow
                 {
                     Status("Action applied.");
                     SetPhase("Done");
-                    RememberExchange(target, prompt, string.Join("\n", steps.Select(step => $"{step.Action}: {step.Target}")));
+                    RememberExchange(owner, prompt, string.Join("\n", steps.Select(step => $"{step.Action}: {step.Target}")));
                     completed = true;
                     ClearReview();
                     break;
@@ -292,8 +329,10 @@ public partial class MainWindow
         }
     }
 
-    private static bool SameWindow(DesktopWindow target, PixelBounds bounds, string title) =>
-        target.TryGetBounds(out var now) && now == bounds && Native.Title(target.Handle) == title && Native.IsExpectedForeground(target);
+    private static bool SameWindow(DesktopWindow owner, DesktopWindow target, PixelBounds bounds, string title) =>
+        owner.TryGetBounds(out _) && Native.IsExpectedForeground(owner) &&
+        Native.ActiveSurface(owner).Handle == target.Handle && target.TryGetBounds(out var now) && now == bounds &&
+        Native.Title(target.Handle) == title;
 
     private void Present(Proposal proposal, ControlSnapshot? control)
     {

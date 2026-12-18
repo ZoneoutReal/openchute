@@ -1,5 +1,7 @@
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Vortice.Direct3D;
@@ -38,8 +40,82 @@ internal static class WindowCapture
     private static readonly Guid Direct3DDxgiAccess = new("A9B3D012-3DF2-4EE3-B8D1-8695F457D3C1");
     private static readonly Guid Texture2D = new("6F15AAF2-D208-4E89-9AB4-489535D34F9C");
 
-    internal static Task<CapturedWindow> GetFrameAsync(DesktopWindow target, CancellationToken token) =>
-        CaptureAsync(target, null, token);
+    internal static async Task<CapturedWindow> GetFrameAsync(DesktopWindow target, CancellationToken token)
+    {
+        try
+        {
+            return await CaptureAsync(target, null, token);
+        }
+        catch (Exception error) when (Native.RootOwner(target.Handle) != target.Handle &&
+            error is InvalidOperationException or COMException or ArgumentException)
+        {
+            // Some owned palettes cannot be registered as WGC items. Ask the exact
+            // window to render itself; never substitute a screen-wide capture.
+            return await Task.Run(() => PrintOwnedWindow(target), token)
+                .WaitAsync(TimeSpan.FromSeconds(3), token);
+        }
+    }
+
+    private static CapturedWindow PrintOwnedWindow(DesktopWindow target)
+    {
+        if (!target.TryGetBounds(out var bounds) || !Native.GetWindowRect(target.Handle, out var outer) ||
+            outer.Width is < 5 or > 8192 || outer.Height is < 5 or > 8192)
+            throw new InvalidOperationException("The owned dialog is no longer available.");
+
+        nint screen = GetDC(0);
+        if (screen == 0)
+            throw new InvalidOperationException("Windows could not prepare dialog capture.");
+        nint memory = 0, bitmap = 0, previous = 0;
+        try
+        {
+            memory = CreateCompatibleDC(screen);
+            bitmap = CreateCompatibleBitmap(screen, outer.Width, outer.Height);
+            if (memory == 0 || bitmap == 0)
+                throw new InvalidOperationException("Windows could not prepare dialog capture.");
+            previous = SelectObject(memory, bitmap);
+            if (previous == 0 || previous == -1 || !PrintWindow(target.Handle, memory, 2) ||
+                !target.TryGetBounds(out var latest) || latest != bounds)
+                throw new InvalidOperationException("Windows could not render the owned dialog.");
+            var source = Imaging.CreateBitmapSourceFromHBitmap(bitmap, 0, Int32Rect.Empty,
+                BitmapSizeOptions.FromEmptyOptions());
+            int left = bounds.Left - outer.Left, top = bounds.Top - outer.Top;
+            if (left < 0 || top < 0 || left + bounds.Width > source.PixelWidth || top + bounds.Height > source.PixelHeight)
+                throw new InvalidOperationException("The dialog changed during capture.");
+            BitmapSource cropped = new CroppedBitmap(source, new Int32Rect(left, top, bounds.Width, bounds.Height));
+            var image = new FormatConvertedBitmap(cropped, PixelFormats.Bgr32, null, 0);
+            byte[] pixels = new byte[checked(bounds.Width * bounds.Height * 4)];
+            image.CopyPixels(pixels, bounds.Width * 4, 0);
+            bool hasContent = false;
+            for (int i = 0; i < pixels.Length; i += 4)
+            {
+                if ((pixels[i] | pixels[i + 1] | pixels[i + 2]) != 0)
+                {
+                    hasContent = true;
+                    break;
+                }
+            }
+            if (!hasContent)
+                throw new InvalidOperationException("Windows returned a blank dialog image.");
+            image.Freeze();
+            return new(bounds, image);
+        }
+        finally
+        {
+            if (previous != 0 && previous != -1) SelectObject(memory, previous);
+            if (bitmap != 0) DeleteObject(bitmap);
+            if (memory != 0) DeleteDC(memory);
+            ReleaseDC(0, screen);
+        }
+    }
+
+    [DllImport("user32.dll")] private static extern nint GetDC(nint window);
+    [DllImport("user32.dll")] private static extern int ReleaseDC(nint window, nint dc);
+    [DllImport("user32.dll")] private static extern bool PrintWindow(nint window, nint dc, uint flags);
+    [DllImport("gdi32.dll")] private static extern nint CreateCompatibleDC(nint dc);
+    [DllImport("gdi32.dll")] private static extern nint CreateCompatibleBitmap(nint dc, int width, int height);
+    [DllImport("gdi32.dll")] private static extern nint SelectObject(nint dc, nint item);
+    [DllImport("gdi32.dll")] private static extern bool DeleteObject(nint item);
+    [DllImport("gdi32.dll")] private static extern bool DeleteDC(nint dc);
 
     internal static async Task StreamFramesAsync(DesktopWindow target, Action<CapturedWindow> frame, CancellationToken token)
     {

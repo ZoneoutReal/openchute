@@ -28,7 +28,7 @@ internal static class DesktopInput
         ["Home"] = 0x24, ["End"] = 0x23, ["Enter"] = 0x0D, ["Escape"] = 0x1B,
         ["A"] = 0x41, ["C"] = 0x43, ["F"] = 0x46, ["Z"] = 0x5A, ["Backspace"] = 0x08,
         ["Space"] = 0x20, ["F2"] = 0x71,
-        ["B"] = 0x42, ["I"] = 0x49, ["U"] = 0x55, ["S"] = 0x53, ["D"] = 0x44, ["V"] = 0x56
+        ["B"] = 0x42, ["I"] = 0x49, ["U"] = 0x55, ["S"] = 0x53, ["D"] = 0x44, ["V"] = 0x56, ["M"] = 0x4D
     };
 
     internal static string LabelAt(DesktopWindow target, PixelBounds bounds, FrameRectangle rectangle)
@@ -137,8 +137,7 @@ internal static class DesktopInput
 
     private static bool Current(DesktopWindow target, PixelBounds bounds, string title) =>
         target.TryGetBounds(out var current) && current == bounds && Native.Title(target.Handle) == title &&
-        Native.GetForegroundWindow() == target.Handle && Native.IsWindowEnabled(target.Handle) &&
-        (Native.GetLastActivePopup(target.Handle) == target.Handle || !Native.IsWindowVisible(Native.GetLastActivePopup(target.Handle)));
+        Native.IsActiveInputSurface(target) && Native.IsWindowEnabled(target.Handle);
 
     private static bool SafeFocusedElement(DesktopWindow target, string? text, ControlSnapshot? expected,
         bool officeFocusEstablished)
