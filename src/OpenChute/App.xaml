@@ -6,6 +6,7 @@
     <SolidColorBrush x:Key="Ink" Color="#152420" />
     <SolidColorBrush x:Key="Muted" Color="#425B52" />
     <SolidColorBrush x:Key="Paper" Color="#FAF8F2" />
+    <SolidColorBrush x:Key="BrandOrange" Color="#CD3618" />
     <SolidColorBrush x:Key="Line" Color="#CBD9D1" />
     <SolidColorBrush x:Key="Accent" Color="#126344" />
     <Style TargetType="Button">

@@ -1,5 +1,9 @@
 # OpenChute QA
 
+## 0.2.1 visual patch
+
+The status and typed reply share the logo orange. The reply has white text and a rounded background at 95% opacity. The patch preserves the spoken voice workflow and the typed reply behavior, including dismissal and scrolling. The final archive acceptance results are recorded in the GitHub release notes.
+
 ## 0.2.0 public release
 
 The current Windows interface uses a compact voice-first indicator with audible replies, orange status labels, microphone mute and close controls, and a 500 ms hover-dismissal delay. The portable regression suite contains 48 tests. In Windows Arm64 native QA, the packaged offline demo exercised a real microphone, speaker playback, consecutive spoken requests, mute during playback, close while listening and speaking, explicit typing, and approved desktop actions. The signed-in ChatGPT QA also exercised native Office-compatible applications, real draw.io diagrams and workshops, cross-app editing, exact spreadsheet fills, chart creation, and a presentation chart copied from Calc to Impress. The final color change was rendered and checked in Ready, Listening and Muted states.

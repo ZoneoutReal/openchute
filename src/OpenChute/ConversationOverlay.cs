@@ -13,7 +13,7 @@ internal sealed class ConversationOverlay : Window
     private readonly TextBlock text = new()
     {
         FontSize = 14,
-        Foreground = new SolidColorBrush(Color.FromRgb(247, 250, 247)),
+        Foreground = Brushes.White,
         TextWrapping = TextWrapping.Wrap,
         LineHeight = 20
     };
@@ -39,7 +39,7 @@ internal sealed class ConversationOverlay : Window
             Content = "×", Width = 23, Height = 23, FontSize = 17,
             Background = Brushes.Transparent, Foreground = Brushes.White,
             BorderThickness = new Thickness(0), Cursor = System.Windows.Input.Cursors.Hand,
-            Focusable = false, Opacity = .65, MinHeight = 0,
+            Focusable = false, MinHeight = 0,
             Padding = new Thickness(0), Margin = new Thickness(0)
         };
         AutomationProperties.SetName(dismiss, "Dismiss reply");
@@ -57,10 +57,13 @@ internal sealed class ConversationOverlay : Window
         dismiss.VerticalAlignment = VerticalAlignment.Top;
         body.Children.Add(dismiss);
         body.Children.Add(scroll);
+        var brandOrange = (SolidColorBrush)Application.Current.FindResource("BrandOrange");
+        var replyBackground = brandOrange.Clone();
+        replyBackground.Opacity = .95;
         Content = new Border
         {
-            Background = new SolidColorBrush(Color.FromArgb(247, 29, 52, 44)),
-            BorderBrush = new SolidColorBrush(Color.FromRgb(82, 111, 96)),
+            Background = replyBackground,
+            BorderBrush = brandOrange,
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(12),
             Padding = new Thickness(13, 11, 8, 11),

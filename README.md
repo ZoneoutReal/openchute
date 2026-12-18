@@ -10,16 +10,16 @@ OpenChute is an independent, open-source Windows assistant. Ask questions by voi
 To verify a ZIP in PowerShell, compare the output with the value in its matching `.sha256` file.
 
 ```powershell
-Get-FileHash .\OpenChute-0.2.0-win-x64.zip -Algorithm SHA256
+Get-FileHash .\OpenChute-0.2.1-win-x64.zip -Algorithm SHA256
 ```
 
 ## Try OpenChute
 
-OpenChute 0.2.0 opens as a small orange icon and status label at the top of the screen. Hover for microphone and close controls, then talk naturally while you work.
+OpenChute 0.2.1 opens as a small orange icon and status label at the top of the screen. Hover for microphone and close controls, then talk naturally while you work.
 
 1. Right-click the icon and choose **Settings** to connect a model. Choose Continue with ChatGPT to use an eligible ChatGPT plan, or connect an OpenAI API key.
 2. Focus the app you want help with and press **Ctrl + Alt + Space**. Grant the first-use permissions, then speak when the icon says **Listening**. OpenChute submits the request after a pause, speaks the reply using the Windows system voice, and returns to listening. Hover over the icon to reveal microphone and close controls. The microphone turns red with a slash when muted.
-3. Press **Ctrl + Alt + T** to type a request instead. Press Enter to submit and Shift + Enter for a new line. Typed replies appear progressively on the working surface.
+3. Press **Ctrl + Alt + T** to type a request instead. Press Enter to submit and Shift + Enter for a new line. Typed replies appear progressively in a rounded, slightly translucent orange card with white text.
 4. Routine navigation and local draft edits can run automatically. If the icon says **Review**, click it to inspect the proposed action. Choose **Apply once** to authorize that step.
 
 Interrupt work with your voice or by taking control of the desktop. During a spoken reply, microphone capture pauses to avoid echo. While a session is running, click the icon, press **Ctrl + Alt + Space**, or press Escape twice to stop. A click or edit Windows already received may finish. Right-click the icon for the last response, settings, and quit.
