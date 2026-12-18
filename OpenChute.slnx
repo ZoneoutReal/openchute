@@ -2,6 +2,7 @@
   <Folder Name="/src/">
     <Project Path="src/OpenChute.Core/OpenChute.Core.csproj" />
     <Project Path="src/OpenChute/OpenChute.csproj" />
+    <Project Path="src/OpenChute.Setup/OpenChute.Setup.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/OpenChute.DesktopTests/OpenChute.DesktopTests.csproj" />

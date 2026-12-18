@@ -23,7 +23,7 @@ public partial class MainWindow : Window
 
     private readonly HttpClient http = new(new HttpClientHandler { AllowAutoRedirect = false })
     {
-        Timeout = TimeSpan.FromSeconds(40)
+        Timeout = TimeSpan.FromSeconds(120)
     };
     private readonly WindowSession session = new();
     private TurnGate Gate => session.Gate;

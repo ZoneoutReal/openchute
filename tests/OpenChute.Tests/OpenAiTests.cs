@@ -114,6 +114,71 @@ public sealed class OpenAiTests
     }
 
     [Fact]
+    public void ProposalRecoveryIsBoundedAndHonorsProviderLimits()
+    {
+        Assert.NotNull(ProposalRetry.For(new JsonException("malformed"), 0));
+        Assert.NotNull(ProposalRetry.For(new InvalidDataException("invalid control"), 1));
+        Assert.Null(ProposalRetry.For(new JsonException("malformed"), 2));
+        Assert.Null(ProposalRetry.For(new ProviderException("refused"), 0));
+        Assert.Null(ProposalRetry.For(new ProviderException("limit", HttpStatusCode.TooManyRequests), 0));
+        Assert.Null(ProposalRetry.For(new OperationCanceledException(), 0));
+        var overload = new ProviderException("overloaded", HttpStatusCode.ServiceUnavailable,
+            retryable: true, retryAfter: TimeSpan.FromSeconds(3));
+        Assert.Equal(TimeSpan.FromSeconds(3), ProposalRetry.For(overload, 0)!.Delay);
+        Assert.Null(ProposalRetry.For(new ProviderException("overloaded", retryable: true,
+            retryAfter: TimeSpan.FromMinutes(2)), 0));
+    }
+
+    [Theory]
+    [InlineData("max_output_tokens", true)]
+    [InlineData("content_filter", false)]
+    public async Task IncompleteResponsesOnlyRetryForRecoverableTokenLimits(string reason, bool retryable)
+    {
+        using var data = new MemoryStream(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
+        {
+            type = "response.incomplete",
+            response = new { incomplete_details = new { reason } }
+        }).Insert(0, "data: ") + "\n\n"));
+        var error = await Assert.ThrowsAsync<ProviderException>(() =>
+            OpenAiAssistant.ReadCompletedOutputAsync(data, CancellationToken.None));
+        Assert.Equal(retryable, ProposalRetry.For(error, 0) is not null);
+    }
+
+    [Fact]
+    public async Task FreshObservationCarriesRecoveryContextWithoutReplayingAnAction()
+    {
+        using var client = new HttpClient(new Transport(async (request, token) =>
+        {
+            using var payload = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(token));
+            var content = payload.RootElement.GetProperty("input")[0].GetProperty("content");
+            using var turn = JsonDocument.Parse(content[0].GetProperty("text").GetString()!);
+            Assert.Equal("No action was sent.", turn.RootElement.GetProperty("previous_proposal_error").GetString());
+            Assert.Single(turn.RootElement.GetProperty("steps").EnumerateArray());
+            return StreamResponse(CompletedFrame(FinalText));
+        }));
+        var assistant = new OpenAiAssistant(client, "synthetic-key", OpenAiAssistant.DefaultModel);
+        var result = await assistant.ProposeAsync(new("Continue", AssistantMode.Assist, "data:image/png;base64,AAAA", [],
+            Workflow: true, Steps: [new(1, "click", "Window", "Dispatched")],
+            PreviousProposalError: "No action was sent."), CancellationToken.None);
+        Assert.Equal("Ready", result.Message);
+    }
+
+    [Fact]
+    public async Task ServerFailureReportsRetryAfterForProposalRecovery()
+    {
+        using var client = new HttpClient(new Transport((_, _) =>
+        {
+            var response = new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+            response.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(TimeSpan.FromSeconds(4));
+            return Task.FromResult(response);
+        }));
+        var assistant = new OpenAiAssistant(client, "synthetic-key", OpenAiAssistant.DefaultModel);
+        var error = await Assert.ThrowsAsync<ProviderException>(() => assistant.ProposeAsync(
+            new("Guide", AssistantMode.Guide, "data:image/png;base64,AAAA", []), CancellationToken.None));
+        Assert.Equal(TimeSpan.FromSeconds(4), ProposalRetry.For(error, 0)!.Delay);
+    }
+
+    [Fact]
     public async Task TranscriptionSendsOnlyTheWaveAndModel()
     {
         using var client = new HttpClient(new Transport(async (request, token) =>

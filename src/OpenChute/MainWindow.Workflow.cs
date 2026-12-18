@@ -119,6 +119,8 @@ public partial class MainWindow
             bool officeFocusEstablished = false;
             uint? copiedClipboardSequence = null;
             int staleRetries = 0;
+            int proposalRetries = 0;
+            string? proposalFeedback = null;
             for (int index = 0; index < MaximumSteps; index++)
             {
                 operation.Token.ThrowIfCancellationRequested();
@@ -171,7 +173,7 @@ public partial class MainWindow
                     controls, session.PreviousTurn,
                     workflow, steps.ToArray(), choices.Select(pair => new WindowChoice(pair.Key, pair.Value.Title, pair.Value.ProcessName)).ToArray(),
                     session.DesktopAuthorized ? DesktopApps.Choices() : [], CombinedHistory(owner),
-                    Preferences.CustomInstructions, title, Preferences.ReasoningEffort, priorWindow);
+                    Preferences.CustomInstructions, title, Preferences.ReasoningEffort, priorWindow, proposalFeedback);
 
                 Status("Observing the current window.");
                 void OnAnswerText(string text)
@@ -186,9 +188,27 @@ public partial class MainWindow
                     }
                 }
 
-                Proposal proposal = (assistant is OpenAiAssistant cloud
-                    ? await cloud.ProposeAsync(turn, operation.Token, OnAnswerText)
-                    : await assistant.ProposeAsync(turn, operation.Token)).Validate(turn);
+                Proposal proposal;
+                try
+                {
+                    proposal = (assistant is OpenAiAssistant cloud
+                        ? await cloud.ProposeAsync(turn, operation.Token, OnAnswerText)
+                        : await assistant.ProposeAsync(turn, operation.Token)).Validate(turn);
+                }
+                catch (Exception error) when (workflow && Gate.IsCurrent(operation.Turn) &&
+                    !operation.Token.IsCancellationRequested && ProposalRetry.For(error, proposalRetries) is { })
+                {
+                    var retry = ProposalRetry.For(error, proposalRetries)!;
+                    proposalRetries++;
+                    proposalFeedback = retry.Feedback;
+                    conversation.Clear();
+                    SetPhase("Retrying");
+                    Status("Waiting for a fresh model response.");
+                    await Task.Delay(retry.Delay, operation.Token);
+                    continue;
+                }
+                proposalRetries = 0;
+                proposalFeedback = null;
                 if (!Gate.IsCurrent(operation.Turn))
                     return;
                 if (!SameWindow(owner, target, bounds, rawTitle))
@@ -207,9 +227,9 @@ public partial class MainWindow
                 Present(proposal, control, showAnswer: !fromVoice);
                 if (!proposal.IsAction)
                 {
-                    if (proposal.ContinueWorkflow == true && (proposal.Kind is "annotate" or "clear_annotations"))
+                    if (proposal.ContinueWorkflow == true && (proposal.Kind is "point" or "annotate" or "clear_annotations"))
                     {
-                        steps.Add(new(index + 1, proposal.Kind, title, "Displayed on the work surface."));
+                        steps.Add(new(index + 1, proposal.Kind, title, "Displayed guidance on the work surface. No desktop action was sent."));
                         continue;
                     }
 

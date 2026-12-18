@@ -5,13 +5,15 @@ import argparse
 import hashlib
 import json
 import shutil
-import os
+import tempfile
+import re
 import subprocess
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PROJECT = ROOT / "src" / "OpenChute" / "OpenChute.csproj"
+SETUP_PROJECT = ROOT / "src" / "OpenChute.Setup" / "OpenChute.Setup.csproj"
 ARCHITECTURES = ("win-x64", "win-arm64")
 
 
@@ -38,20 +40,28 @@ def package(rid: str, version: str, out: Path, installer: bool = False) -> None:
     archive.with_suffix(".zip.sha256").write_text(f"{digest}  {archive.name}\n", encoding="ascii")
     print(f"{archive.name}  {digest}")
     if installer:
-        build_installer(folder, rid, version, out)
+        build_installer(archive, rid, version, out)
 
 
-def build_installer(folder: Path, rid: str, version: str, out: Path) -> None:
-    compiler = os.environ.get("MAKENSIS") or shutil.which("makensis")
-    if compiler is None:
-        raise RuntimeError("Install NSIS or set MAKENSIS to the compiler path.")
+def build_installer(archive: Path, rid: str, version: str, out: Path) -> None:
+    expected = f"OpenChute-{version}-{rid}.zip"
+    if archive.name != expected or not archive.is_file():
+        raise ValueError(f"Expected an existing archive named {expected}.")
+    out.mkdir(parents=True, exist_ok=True)
     output = out / f"OpenChute-{version}-{rid}-setup.exe"
-    flag = "/D" if os.name == "nt" else "-D"
-    machine = "43620" if rid == "win-arm64" else "34404"
-    defines = {"SOURCE": str(folder), "OUTPUT": str(output), "VERSION": version,
-               "RID": rid, "MACHINE": machine}
-    subprocess.run([compiler, *(f"{flag}{key}={value}" for key, value in defines.items()),
-                    str(ROOT / "installer" / "OpenChute.nsi")], cwd=ROOT / "installer", check=True)
+    with tempfile.TemporaryDirectory(prefix="openchute-setup-") as folder:
+        subprocess.run(
+            [
+                "dotnet", "publish", str(SETUP_PROJECT), "-c", "Release", "-r", rid,
+                "--self-contained", "true", "-o", folder, "-p:PublishSingleFile=true",
+                "-p:IncludeNativeLibrariesForSelfExtract=true", "-p:EnableCompressionInSingleFile=true",
+                "-p:TargetLatestRuntimePatch=true", "-p:DebugType=None", "-p:DebugSymbols=false",
+                f"-p:Version={version}", f"-p:SetupPayload={archive.resolve()}",
+            ],
+            cwd=ROOT,
+            check=True,
+        )
+        shutil.copy2(Path(folder) / "OpenChute.Setup.exe", output)
     with output.open("rb") as data:
         digest = hashlib.file_digest(data, "sha256").hexdigest()
     output.with_suffix(".exe.sha256").write_text(f"{digest}  {output.name}\n", encoding="ascii")
@@ -81,8 +91,17 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--rid", choices=ARCHITECTURES, action="append")
     parser.add_argument("--out", type=Path, default=ROOT / "artifacts")
-    parser.add_argument("--installer", action="store_true", help="Also build per-user Windows setup executables with NSIS.")
+    parser.add_argument("--installer", action="store_true", help="Also build native per-user Windows setup executables.")
+    parser.add_argument("--setup-from-archive", type=Path, help="Build setup for a previously verified portable release archive.")
+    parser.add_argument("--version", help="Version of a previous release when using --setup-from-archive.")
     args = parser.parse_args()
+    if args.setup_from_archive:
+        if not args.version or not re.fullmatch(r"\d+\.\d+\.\d+", args.version) or len(args.rid or []) != 1:
+            parser.error("--setup-from-archive requires one --rid and an explicit three-part --version")
+        build_installer(args.setup_from_archive.resolve(), args.rid[0], args.version, args.out.resolve())
+        return
+    if args.version:
+        parser.error("--version requires --setup-from-archive")
     version = ET.parse(ROOT / "Directory.Build.props").findtext("./PropertyGroup/Version")
     if version is None:
         raise ValueError("The project version is missing.")

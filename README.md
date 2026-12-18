@@ -54,10 +54,10 @@ Install the .NET 10 SDK and Python 3.11 or newer. An interactive Windows 11 desk
 dotnet build OpenChute.slnx -c Release
 dotnet test tests/OpenChute.Tests -c Release
 python scripts/package.py
-# With NSIS installed and makensis on PATH
+# Include the native Windows setup executable
 python scripts/package.py --installer
 ```
 
-The package script writes unsigned, self-contained Windows ZIPs, optional per-user setup executables, and checksums to `artifacts/`. The deterministic tests run on any .NET 10 development OS. The [desktop test procedure](docs/qa.md) covers window capture and real UI Automation with a synthetic desktop fixture.
+The package script writes unsigned, self-contained Windows ZIPs, optional native per-user setup executables, and checksums to `artifacts/`. The deterministic tests run on any .NET 10 development OS. The [desktop test procedure](docs/qa.md) covers window capture and real UI Automation with a synthetic desktop fixture.
 
 [MIT license](LICENSE) · [Third-party notices](THIRD-PARTY-NOTICES.md)

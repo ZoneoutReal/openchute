@@ -34,7 +34,8 @@ public sealed record TurnRequest(
     string? CustomInstructions = null,
     string? WindowTitle = null,
     string? ReasoningEffort = null,
-    PriorWindowObservation? PriorWindow = null);
+    PriorWindowObservation? PriorWindow = null,
+    string? PreviousProposalError = null);
 
 public sealed record Proposal(
     [property: JsonRequired, JsonPropertyName("kind")] string Kind,
@@ -85,7 +86,7 @@ public sealed record Proposal(
         bool workflowAction = turn.Workflow && turn.Mode != AssistantMode.Guide;
         if (End is { IsValid: false } ||
             Annotations is { Count: > 12 } ||
-            Annotations?.Any(annotation => !annotation.IsValid) == true)
+            Annotations?.Any(annotation => annotation is null || !annotation.IsValid) == true)
             throw new InvalidDataException("The assistant returned invalid drawing or pointer coordinates.");
 
         bool valid = Kind switch
