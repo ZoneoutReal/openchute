@@ -80,6 +80,7 @@ public partial class MainWindow : Window
         Loaded += OnLoaded;
         Closed += OnClosed;
         overlayTimer.Tick += (_, _) => CheckTarget();
+        hoverDismiss.Tick += (_, _) => DismissHoverControls();
         microphoneTimer.Tick += async (_, _) =>
         {
             if (microphone is { } capture && (capture.UtteranceEnded || listeningTime.Elapsed >= TimeSpan.FromSeconds(30)))
@@ -165,8 +166,11 @@ public partial class MainWindow : Window
     {
         if (TargetPicker.SelectedItem is DesktopWindow target && target.TryGetBounds(out _))
         {
-            Native.GetWindowThreadProcessId(Native.GetForegroundWindow(), out int pid);
-            if (pid == Environment.ProcessId)
+            nint foreground = Native.GetForegroundWindow();
+            Native.GetWindowThreadProcessId(foreground, out int pid);
+            // A click on the layered indicator can briefly leave Windows without a
+            // foreground HWND. Return to the authorized app in that case as well.
+            if (foreground == 0 || pid == Environment.ProcessId)
                 Native.SetForegroundWindow(Native.BelongsToWindow(target, lastExternalForeground) &&
                     Native.TryBounds(lastExternalForeground, out _) ? lastExternalForeground : target.Handle);
         }
@@ -212,7 +216,7 @@ public partial class MainWindow : Window
     {
         PendingReviewMenu.IsEnabled = review is not null;
         LastResponseMenu.IsEnabled = !string.IsNullOrWhiteSpace(StatusText.Text);
-        MuteMenu.Header = liveMuted || !voiceSession ? "Start / resume microphone" : "Mute microphone";
+        UpdateMicrophoneControl();
         TypeMenu.InputGestureText = Preferences.TextShortcut;
     }
 
@@ -223,7 +227,10 @@ public partial class MainWindow : Window
         if (!keepLive)
             SelectActiveWindow();
         else
-            SetLiveMute(true);
+        {
+            capturePausedForText = true;
+            ApplyCaptureMute();
+        }
         ShowPanel(Panel.Text);
         SetPhase("Typing");
         PromptBox.Focus();
@@ -263,7 +270,9 @@ public partial class MainWindow : Window
     private void ClosePanel_Click(object sender, RoutedEventArgs args)
     {
         ShowPanel(Panel.None);
-        SetPhase(review is not null ? "Review" : voiceSession ? "Listening" : IdleState);
+        capturePausedForText = false;
+        ApplyCaptureMute();
+        SetPhase(review is not null ? "Review" : voiceSession ? (liveMuted ? "Muted" : "Listening") : IdleState);
     }
 
     private void MinimizeOverlay()
@@ -280,6 +289,7 @@ public partial class MainWindow : Window
     {
         SessionState.Text = phase;
         System.Windows.Automation.AutomationProperties.SetItemStatus(IndicatorButton, phase);
+        UpdateMicrophoneControl();
     }
 
     private void CopyAnswer_Click(object sender, RoutedEventArgs args)
@@ -344,6 +354,7 @@ public partial class MainWindow : Window
         takeover.Dispose();
         microphoneTimer.Stop();
         overlayTimer.Stop();
+        hoverDismiss.Stop();
         if (foregroundHook != 0)
             Native.UnhookWinEvent(foregroundHook);
         highlight.Close();
@@ -565,6 +576,11 @@ public partial class MainWindow : Window
             voiceSession = false;
             EndLiveSession();
             escapeShortcut.Stop();
+        }
+        else if (capturePausedForReply)
+        {
+            capturePausedForReply = false;
+            ApplyCaptureMute();
         }
         SetPhase(IdleState);
         microphoneTimer.Stop();

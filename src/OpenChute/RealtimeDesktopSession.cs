@@ -48,7 +48,7 @@ internal sealed class RealtimeDesktopSession : IAsyncDisposable
         audioPump = PumpAudioAsync(lifetime.Token);
         framePump = PumpFramesAsync(lifetime.Token);
         SetTarget(target);
-        SetMuted(false);
+        SetMuted(muted);
     }
 
     internal void SetTarget(DesktopWindow target)
@@ -81,9 +81,9 @@ internal sealed class RealtimeDesktopSession : IAsyncDisposable
 
     internal void SetMuted(bool value)
     {
+        muted = value;
         if (!started || lifetime.IsCancellationRequested)
             return;
-        muted = value;
         if (value)
         {
             microphone?.Dispose();

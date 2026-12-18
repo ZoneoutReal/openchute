@@ -24,14 +24,19 @@ internal static class PackagedSmoke
             if (initialBounds.Width > 160 || initialBounds.Height > 140)
                 throw new InvalidOperationException("OpenChute did not start with a compact indicator.");
 
+            await TestHoverAsync();
+            Console.WriteLine("PASS hover controls and dismissal grace period.");
+
             await AskAsync("point to Increment");
             await WaitForPhaseAsync("Done");
+            Console.WriteLine("PASS typed guidance.");
             await AskAsync("click Increment");
             await WaitForPhaseAsync("Review");
             await OpenReviewAsync();
             await InvokeAsync("Apply once");
             await WaitForPhaseAsync("Done");
             await WaitAsync(() => Find(AutomationElement.FromHandle(target), "Count: 1"), "fixture count of one", token);
+            Console.WriteLine("PASS approved native click.");
 
             await AskAsync("type Text from packaged OpenChute");
             await WaitForPhaseAsync("Review");
@@ -46,13 +51,84 @@ internal static class PackagedSmoke
                     throw new InvalidOperationException("The packaged app did not update the fixture text.");
             }, token);
 
-            Console.WriteLine("PASS compact indicator, on-demand typing, guide, approved click, and approved edit.");
+            await CloseFromHoverAsync();
+            Console.WriteLine("PASS compact indicator, hover grace period, on-demand typing, guide, approved click, approved edit, and hover close.");
+
+            AutomationElement? HoverControl(string id)
+            {
+                var element = AutomationElement.FromHandle(assistant).FindFirst(TreeScope.Descendants,
+                    new PropertyCondition(AutomationElement.AutomationIdProperty, id));
+                return element is not null && !element.Current.IsOffscreen ? element : null;
+            }
+
+            Task<bool> WaitForHoverAsync(bool visible) => WaitAsync(() =>
+                (HoverControl("HoverMicButton") is not null) == visible &&
+                (HoverControl("HoverCloseButton") is not null) == visible,
+                visible ? "hover buttons" : "hidden hover buttons", token);
+
+            async Task PointerAtIndicatorAsync()
+            {
+                await OnAutomationThread(() =>
+                {
+                    var indicator = FindById(AutomationElement.FromHandle(assistant), "IndicatorButton", ControlType.Button);
+                    var rect = indicator.Current.BoundingRectangle;
+                    SetCursorPos((int)(rect.X + rect.Width / 2), (int)(rect.Y + 20));
+                }, token);
+                await WaitForHoverAsync(true);
+            }
+
+            async Task TestHoverAsync()
+            {
+                SetCursorPos((int)initialBounds.X, (int)initialBounds.Bottom + 70);
+                await WaitForHoverAsync(false);
+                await PointerAtIndicatorAsync();
+                var mic = await WaitAsync(() => HoverControl("HoverMicButton"), "microphone hover control", token)
+                    ?? throw new InvalidOperationException("Microphone hover control did not appear.");
+                var micBounds = mic.Current.BoundingRectangle;
+                // Move into the blank space immediately above the microphone. The buttons
+                // should remain available long enough for a normal cursor movement.
+                SetCursorPos((int)(micBounds.X + micBounds.Width / 2), (int)micBounds.Y - 4);
+                await Task.Delay(250, token);
+                if (HoverControl("HoverMicButton") is null)
+                    throw new InvalidOperationException("Hover controls disappeared before the grace period elapsed.");
+                SetCursorPos((int)(micBounds.X + micBounds.Width / 2), (int)(micBounds.Y + micBounds.Height / 2));
+                await Task.Delay(650, token);
+                if (HoverControl("HoverCloseButton") is null)
+                    throw new InvalidOperationException("Hover controls dismissed while the pointer was over a button.");
+                SetCursorPos((int)initialBounds.X, (int)initialBounds.Bottom + 70);
+                await WaitForHoverAsync(false);
+                var finalBounds = AutomationElement.FromHandle(assistant).Current.BoundingRectangle;
+                if (initialBounds != finalBounds)
+                    throw new InvalidOperationException("Hover moved or resized the activity indicator.");
+            }
+
+            async Task CloseFromHoverAsync()
+            {
+                await PointerAtIndicatorAsync();
+                var close = await WaitAsync(() => HoverControl("HoverCloseButton"), "close hover control", token)
+                    ?? throw new InvalidOperationException("Close hover control did not appear.");
+                var rect = close.Current.BoundingRectangle;
+                SetCursorPos((int)(rect.X + rect.Width / 2), (int)(rect.Y + rect.Height / 2));
+                await Task.Delay(100, token);
+                mouse_event(2, 0, 0, 0, 0);
+                mouse_event(4, 0, 0, 0, 0);
+                await app.WaitForExitAsync(token);
+            }
 
             async Task AskAsync(string request)
             {
                 await OnAutomationThread(() =>
                 {
                     Native.SetForegroundWindow(target);
+                    if (Native.GetForegroundWindow() != target)
+                    {
+                        var window = AutomationElement.FromHandle(target).Current.BoundingRectangle;
+                        SetCursorPos((int)(window.X + window.Width / 2), (int)(window.Y + 13));
+                        mouse_event(2, 0, 0, 0, 0);
+                        mouse_event(4, 0, 0, 0, 0);
+                    }
+                    if (Native.GetForegroundWindow() != target)
+                        throw new InvalidOperationException("The test fixture could not receive foreground focus.");
                     keybd_event(0x11, 0, 0, 0);
                     keybd_event(0x12, 0, 0, 0);
                     Press(0x54);
@@ -65,6 +141,8 @@ internal static class PackagedSmoke
                     var prompt = FindById(AutomationElement.FromHandle(assistant), "PromptBox", ControlType.Edit);
                     prompt.SetFocus();
                     ((ValuePattern)prompt.GetCurrentPattern(ValuePattern.Pattern)).SetValue(request);
+                    if (Native.GetForegroundWindow() != assistant)
+                        throw new InvalidOperationException("The explicit text composer could not receive foreground focus.");
                     Press(0x0D);
                 }, token);
             }
@@ -84,13 +162,25 @@ internal static class PackagedSmoke
                 ((InvokePattern)button.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
             }, token);
 
-            Task<AutomationElement> WaitForPhaseAsync(string expected) => WaitAsync(() =>
+            async Task<AutomationElement> WaitForPhaseAsync(string expected)
             {
-                var root = AutomationElement.FromHandle(assistant);
-                var indicator = root.FindFirst(TreeScope.Descendants, new PropertyCondition(
-                    AutomationElement.AutomationIdProperty, "IndicatorButton"));
-                return indicator is not null && indicator.Current.ItemStatus == expected ? indicator : null!;
-            }, $"OpenChute phase “{expected}”", token);
+                string observed = "unavailable";
+                try
+                {
+                    return await WaitAsync(() =>
+                    {
+                        var root = AutomationElement.FromHandle(assistant);
+                        var indicator = root.FindFirst(TreeScope.Descendants, new PropertyCondition(
+                            AutomationElement.AutomationIdProperty, "IndicatorButton"));
+                        observed = indicator?.Current.ItemStatus ?? "unavailable";
+                        return indicator is not null && observed == expected ? indicator : null!;
+                    }, $"OpenChute phase “{expected}”", token);
+                }
+                catch (InvalidOperationException error)
+                {
+                    throw new InvalidOperationException($"Expected {expected}; last observed phase was {observed}.", error);
+                }
+            }
         }
         finally
         {
@@ -101,6 +191,12 @@ internal static class PackagedSmoke
                 fixture.CloseMainWindow();
         }
     }
+
+    [DllImport("user32.dll")]
+    private static extern bool SetCursorPos(int x, int y);
+
+    [DllImport("user32.dll")]
+    private static extern void mouse_event(uint flags, uint x, uint y, uint data, nuint extra);
 
     [DllImport("user32.dll")]
     private static extern void keybd_event(byte key, byte scan, uint flags, nuint extra);

@@ -89,6 +89,7 @@ public partial class MainWindow
         monitoredTarget = target;
         SetPhase("Thinking");
         bool completed = false;
+        string? spokenReply = null;
         try
         {
             if (!EnsureSessionConsent(target, voice: false))
@@ -176,9 +177,12 @@ public partial class MainWindow
                 {
                     if (!Gate.IsCurrent(operation.Turn) || !SameWindow(owner, target, bounds, rawTitle))
                         return;
-                    conversation.UpdateReply(text, streaming: true);
-                    SetPhase("Replying");
-                    CheckTarget();
+                    if (!fromVoice)
+                    {
+                        conversation.UpdateReply(text, streaming: true);
+                        SetPhase("Replying");
+                        CheckTarget();
+                    }
                 }
 
                 Proposal proposal = (assistant is OpenAiAssistant cloud
@@ -199,7 +203,7 @@ public partial class MainWindow
                 }
 
                 var control = observation.Controls.SingleOrDefault(item => item.Control.Id == proposal.ControlId);
-                Present(proposal, control);
+                Present(proposal, control, showAnswer: !fromVoice);
                 if (!proposal.IsAction)
                 {
                     if (proposal.ContinueWorkflow == true && (proposal.Kind is "annotate" or "clear_annotations"))
@@ -209,6 +213,7 @@ public partial class MainWindow
                     }
 
                     RememberExchange(owner, prompt, proposal.Message);
+                    spokenReply = proposal.Message;
                     SetPhase("Done");
                     completed = true;
                     break;
@@ -291,6 +296,7 @@ public partial class MainWindow
                 if (!workflow || proposal.ContinueWorkflow != true)
                 {
                     Status("Action applied.");
+                    spokenReply = "Done.";
                     SetPhase("Done");
                     RememberExchange(owner, prompt, string.Join("\n", steps.Select(step => $"{step.Action}: {step.Target}")));
                     completed = true;
@@ -305,6 +311,9 @@ public partial class MainWindow
                     : Preferences.StepDelay;
                 await Task.Delay(settleDelay, operation.Token);
             }
+
+            if (completed && fromVoice && voiceSession && spokenReply is { Length: > 0 } answer && Gate.IsCurrent(operation.Turn))
+                completed = await SpeakReplyAsync(answer, operation);
 
             if (!completed && Gate.IsCurrent(operation.Turn))
             {
@@ -329,11 +338,14 @@ public partial class MainWindow
         {
             if (HasContinuousVoice)
             {
-                SetLiveMute(false);
-                SetPhase("Listening");
+                capturePausedForText = false;
+                ApplyCaptureMute();
+                SetPhase(liveMuted ? "Muted" : "Listening");
             }
-            else
+            else if (!liveMuted)
                 await StartVoiceCaptureAsync();
+            else
+                SetPhase("Muted");
         }
     }
 
@@ -342,12 +354,12 @@ public partial class MainWindow
         Native.ActiveSurface(owner).Handle == target.Handle && target.TryGetBounds(out var now) && now == bounds &&
         Native.Title(target.Handle) == title;
 
-    private void Present(Proposal proposal, ControlSnapshot? control)
+    private void Present(Proposal proposal, ControlSnapshot? control, bool showAnswer)
     {
         highlightBounds = control?.Control.Bounds ?? proposal.Rectangle;
         highlightLabel = proposal.Kind == "point" ? Brief(proposal.Message) : null;
         replyNote = null;
-        if (proposal.Kind == "answer")
+        if (proposal.Kind == "answer" && showAnswer)
             conversation.UpdateReply(proposal.Message, streaming: false);
         if (proposal.Kind == "clear_annotations")
             drawings.Clear();
@@ -525,7 +537,12 @@ public partial class MainWindow
 
         bool keepListening = HasContinuousVoice && voiceSession;
         CancelTurn(preserveVoice: keepListening);
-        SetPhase(keepListening ? "Listening" : "Paused");
+        if (keepListening)
+        {
+            capturePausedForText = false;
+            ApplyCaptureMute();
+        }
+        SetPhase(keepListening ? (liveMuted ? "Muted" : "Listening") : "Paused");
         Status("You took control. Give another instruction when ready.");
     }
 

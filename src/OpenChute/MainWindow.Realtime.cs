@@ -8,6 +8,8 @@ public partial class MainWindow
     private RealtimeDesktopSession? liveSession;
     private LocalVoiceSession? localVoice;
     private bool liveMuted;
+    private bool capturePausedForReply;
+    private bool capturePausedForText;
     private bool HasContinuousVoice => liveSession is not null || localVoice is not null;
 
     private async Task StartLocalVoiceAsync(DesktopWindow target)
@@ -19,12 +21,12 @@ public partial class MainWindow
         monitoredBounds = target.TryGetBounds(out var initial) ? initial : null;
         local.SpeechStarted += () =>
         {
-            if (localVoice == local && !liveMuted)
+            if (localVoice == local && !CaptureMuted)
                 OnLiveSpeech();
         };
         local.RequestReady += request =>
         {
-            if (localVoice == local && !liveMuted && voiceSession)
+            if (localVoice == local && !CaptureMuted && voiceSession)
                 _ = AskAsync(fromVoice: true, spoken: request);
         };
         local.Failed += message => Dispatcher.InvokeAsync(() =>
@@ -41,7 +43,7 @@ public partial class MainWindow
         {
             await local.StartAsync(target);
             if (localVoice == local && voiceSession)
-                SetPhase("Listening");
+                SetPhase(liveMuted ? "Muted" : "Listening");
         }
         catch (Exception error)
         {
@@ -81,7 +83,7 @@ public partial class MainWindow
         SetPhase("Connecting");
         live.SpeechStarted += () => Dispatcher.InvokeAsync(() =>
         {
-            if (liveSession != live || liveMuted)
+            if (liveSession != live || CaptureMuted)
                 return;
 
             // The speech interrupt invalidates the current local generation before any new
@@ -90,7 +92,7 @@ public partial class MainWindow
         });
         live.RequestReady += request => Dispatcher.InvokeAsync(() =>
         {
-            if (liveSession == live && !liveMuted && voiceSession)
+            if (liveSession == live && !CaptureMuted && voiceSession)
                 _ = AskAsync(fromVoice: true, spoken: request);
         });
         live.Failed += message => Dispatcher.InvokeAsync(() =>
@@ -106,7 +108,7 @@ public partial class MainWindow
         {
             await live.StartAsync(settings.Key!, Preferences.CustomInstructions, target);
             if (liveSession == live && voiceSession)
-                SetPhase("Listening");
+                SetPhase(liveMuted ? "Muted" : "Listening");
         }
         catch (Exception)
         {
@@ -119,11 +121,58 @@ public partial class MainWindow
         }
     }
 
+    private bool CaptureMuted => liveMuted || capturePausedForReply || capturePausedForText;
+
+    private void ApplyCaptureMute()
+    {
+        liveSession?.SetMuted(CaptureMuted);
+        localVoice?.SetMuted(CaptureMuted);
+        UpdateMicrophoneControl();
+    }
+
     private void SetLiveMute(bool muted)
     {
         liveMuted = muted;
-        liveSession?.SetMuted(muted);
-        localVoice?.SetMuted(muted);
+        ApplyCaptureMute();
+    }
+
+    private async Task<bool> SpeakReplyAsync(string message, Operation operation)
+    {
+        // Prevent the assistant's own speaker output from becoming a new request.
+        capturePausedForReply = true;
+        ApplyCaptureMute();
+        takeover.Stop();
+        SetPhase("Speaking");
+        try
+        {
+            await SpokenReply.SpeakAsync(message, operation.Token);
+            return Gate.IsCurrent(operation.Turn);
+        }
+        catch (OperationCanceledException) when (!Gate.IsCurrent(operation.Turn))
+        {
+            return false;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            if (Gate.IsCurrent(operation.Turn))
+            {
+                CancelTurn();
+                SetPhase("Audio unavailable");
+            }
+            return false;
+        }
+        finally
+        {
+            if (Gate.IsCurrent(operation.Turn))
+            {
+                capturePausedForReply = false;
+                ApplyCaptureMute();
+            }
+        }
     }
 
     private void EndLiveSession()
@@ -133,6 +182,9 @@ public partial class MainWindow
         liveSession = null;
         localVoice = null;
         liveMuted = false;
+        capturePausedForReply = false;
+        capturePausedForText = false;
+        UpdateMicrophoneControl();
         if (old is not null)
             _ = old.DisposeAsync().AsTask().ContinueWith(task => { _ = task.Exception; }, TaskContinuationOptions.OnlyOnFaulted);
         if (local is not null)
@@ -145,18 +197,36 @@ public partial class MainWindow
         localVoice?.SetTarget(window);
     }
 
-    private void ToggleMute_Click(object sender, RoutedEventArgs args)
+    private async void ToggleMute_Click(object sender, RoutedEventArgs args)
     {
-        if (HasContinuousVoice)
+        if (requestingPermission)
+            return;
+        if (!voiceSession)
         {
-            if (!liveMuted && work is not null)
-                CancelTurn(preserveVoice: true);
-            SetLiveMute(!liveMuted);
-            SetPhase(liveMuted ? "Muted" : "Listening");
-        }
-        else if (voiceSession)
-            Stop_Click(sender, args);
-        else
             BeginVoiceSession();
+            return;
+        }
+
+        bool muted = !liveMuted;
+        if (visiblePanel == Panel.Text)
+        {
+            capturePausedForText = false;
+            ShowPanel(Panel.None);
+        }
+        if (muted && !capturePausedForReply && (work is not null || review is not null || microphone is not null))
+        {
+            CancelTurn(preserveVoice: true);
+            ShowPanel(Panel.None);
+            monitoredTarget = TargetPicker.SelectedItem as DesktopWindow;
+            monitoredBounds = monitoredTarget is { } target && target.TryGetBounds(out var bounds) ? bounds : null;
+        }
+        SetLiveMute(muted);
+        RestoreTargetFocus();
+        if (capturePausedForReply)
+            return;
+
+        SetPhase(muted ? "Muted" : "Listening");
+        if (!muted && !HasContinuousVoice)
+            await StartVoiceCaptureAsync();
     }
 }

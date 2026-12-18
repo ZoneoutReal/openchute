@@ -18,11 +18,11 @@ Get-FileHash .\OpenChute-0.1.0-win-x64.zip -Algorithm SHA256
 The current source build opens as a small icon and status at the top of the screen. The published 0.1.0 preview uses the earlier Guide and Act interface. [Preview guide](https://github.com/ZoneoutReal/openchute/blob/v0.1.0/README.md)
 
 1. Right-click the icon and choose **Settings** to connect a model. Choose Continue with ChatGPT to use an eligible ChatGPT plan, or connect an OpenAI API key.
-2. Focus the app you want help with and press **Ctrl + Alt + Space**. Grant the first-use permissions, then speak when the icon says **Listening**. OpenChute submits the request after a pause and returns to listening after a successful answer. Conversational replies appear progressively on the working surface and can be scrolled or dismissed.
-3. Press **Ctrl + Alt + T** to type a request instead. Press Enter to submit and Shift + Enter for a new line.
+2. Focus the app you want help with and press **Ctrl + Alt + Space**. Grant the first-use permissions, then speak when the icon says **Listening**. OpenChute submits the request after a pause, speaks the reply using the Windows system voice, and returns to listening. Hover over the icon to reveal microphone and close controls. The microphone turns red with a slash when muted.
+3. Press **Ctrl + Alt + T** to type a request instead. Press Enter to submit and Shift + Enter for a new line. Typed replies appear progressively on the working surface.
 4. Routine navigation and local draft edits can run automatically. If the icon says **Review**, click it to inspect the proposed action. Choose **Apply once** to authorize that step.
 
-Interrupt with your voice or by taking control of the desktop. While a session is running, click the icon, press **Ctrl + Alt + Space**, or press Escape twice to stop. A click or edit Windows already received may finish. Right-click the icon for the last response, settings, and quit.
+Interrupt work with your voice or by taking control of the desktop. During a spoken reply, microphone capture pauses to avoid echo. While a session is running, click the icon, press **Ctrl + Alt + Space**, or press Escape twice to stop. A click or edit Windows already received may finish. Right-click the icon for the last response, settings, and quit.
 
 ## Connect a model
 

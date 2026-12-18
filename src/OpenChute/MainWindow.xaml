@@ -6,9 +6,44 @@
     AllowsTransparency="True" Background="Transparent" Topmost="True" ShowActivated="False"
     FontFamily="Segoe UI" FontSize="13" Foreground="{StaticResource Ink}"
     PreviewKeyDown="WindowKeyDown">
+  <Window.Resources>
+    <Style x:Key="HoverControl" TargetType="Button">
+      <Setter Property="Width" Value="28" />
+      <Setter Property="Height" Value="28" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Foreground" Value="#6B7370" />
+      <Setter Property="Background" Value="#FAF8F2" />
+      <Setter Property="BorderBrush" Value="#B4BCB7" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Focusable" Value="False" />
+      <Setter Property="Visibility" Value="Hidden" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Surface" Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="14">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Surface" Property="Background" Value="#FFFFFF" />
+                <Setter TargetName="Surface" Property="BorderBrush" Value="#747E79" />
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="Surface" Property="Background" Value="#E5E8E4" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+  </Window.Resources>
   <StackPanel HorizontalAlignment="Center">
+    <Grid MinWidth="140" HorizontalAlignment="Center">
     <Button x:Name="IndicatorButton" AutomationProperties.Name="OpenChute activity"
-            AutomationProperties.HelpText="Click to start or stop voice. Right-click for typing, settings and review."
+            AutomationProperties.HelpText="Click to start or stop voice. Hover for microphone and close controls. Right-click for typing, settings and review."
+            MouseEnter="HoverControls_Enter" MouseLeave="HoverControls_Leave"
             Content="{Binding Text, ElementName=SessionState}" Click="Indicator_Click" PreviewMouseLeftButtonDown="IndicatorPointerDown" PreviewMouseMove="IndicatorPointerMove" Padding="0" Margin="0,0,0,4" HorizontalAlignment="Center"
             Cursor="Hand" Background="Transparent" BorderThickness="0">
       <Button.ContextMenu>
@@ -54,6 +89,33 @@
         </ControlTemplate>
       </Button.Template>
     </Button>
+      <Button x:Name="HoverMicButton" Style="{StaticResource HoverControl}" Margin="6,27,0,0"
+              HorizontalAlignment="Left" VerticalAlignment="Top" Click="ToggleMute_Click"
+              MouseEnter="HoverControls_Enter" MouseLeave="HoverControls_Leave"
+              AutomationProperties.Name="Start microphone" ToolTip="Start microphone">
+        <Viewbox Width="17" Height="17" IsHitTestVisible="False">
+          <Canvas Width="24" Height="24">
+            <Path Data="M12,2 C9.8,2 8,3.8 8,6 L8,11 C8,13.2 9.8,15 12,15 C14.2,15 16,13.2 16,11 L16,6 C16,3.8 14.2,2 12,2 Z M5,10 L5,11 C5,15 8.1,18 12,18 C15.9,18 19,15 19,11 L19,10 M12,18 L12,22 M8,22 L16,22"
+                  Stroke="{Binding Foreground, ElementName=HoverMicButton}" StrokeThickness="1.8"
+                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+            <Path x:Name="MicSlash" Data="M3,3 L21,21" Visibility="Collapsed"
+                  Stroke="{Binding Foreground, ElementName=HoverMicButton}" StrokeThickness="2.3"
+                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+          </Canvas>
+        </Viewbox>
+      </Button>
+      <Button x:Name="HoverCloseButton" Style="{StaticResource HoverControl}" Margin="0,27,6,0"
+              HorizontalAlignment="Right" VerticalAlignment="Top" Click="Quit_Click"
+              MouseEnter="HoverControls_Enter" MouseLeave="HoverControls_Leave"
+              AutomationProperties.Name="Close OpenChute" ToolTip="Close OpenChute">
+        <Viewbox Width="14" Height="14" IsHitTestVisible="False">
+          <Canvas Width="20" Height="20">
+            <Path Data="M4,4 L16,16 M16,4 L4,16" Stroke="{Binding Foreground, ElementName=HoverCloseButton}"
+                  StrokeThickness="2.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+          </Canvas>
+        </Viewbox>
+      </Button>
+    </Grid>
     <TextBlock x:Name="SessionState" Visibility="Collapsed" />
     <Border x:Name="AuxPanel" Visibility="Collapsed" Width="374" MaxWidth="{Binding MaxWidth, RelativeSource={RelativeSource AncestorType=Window}}"
             Padding="10" Background="{StaticResource Paper}" BorderThickness="1" BorderBrush="#396255"

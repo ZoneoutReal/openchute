@@ -289,7 +289,7 @@ public partial class MainWindow
 
     private async Task StartVoiceCaptureAsync()
     {
-        if (!voiceSession || microphone is not null || work is not null || review is not null)
+        if (!voiceSession || CaptureMuted || microphone is not null || work is not null || review is not null)
             return;
 
         long turn = Gate.Begin();
@@ -352,6 +352,7 @@ public partial class MainWindow
         monitoredTarget = target;
         monitoredBounds = bounds;
         SetPhase("Transcribing");
+        string? transcript = null;
         bool submit = false;
 
         try
@@ -360,20 +361,18 @@ public partial class MainWindow
             if (wave.Length == 0)
                 return;
 
-            string transcript = await OpenAiAssistant.TranscribeAsync(http, settings.Key!, wave, operation.Token);
+            transcript = await OpenAiAssistant.TranscribeAsync(http, settings.Key!, wave, operation.Token);
             if (!Gate.IsCurrent(operation.Turn))
                 return;
 
             if (transcript.Length > PromptBox.MaxLength)
             {
                 voiceSession = false;
-                PromptBox.Text = transcript[..PromptBox.MaxLength];
-                Notice("The spoken request is too long. Open text entry to edit it.");
+                Notice("The spoken request is too long. Try a shorter request.");
                 SetPhase("Paused");
                 return;
             }
 
-            PromptBox.Text = transcript;
             submit = !string.IsNullOrWhiteSpace(transcript);
         }
         catch (Exception error)
@@ -389,7 +388,7 @@ public partial class MainWindow
         }
 
         if (submit && voiceSession && Gate.IsCurrent(operation.Turn))
-            await AskAsync(fromVoice: true);
+            await AskAsync(fromVoice: true, spoken: transcript);
     }
 
     private static async Task DiscardRecordingAsync(Microphone recording)
